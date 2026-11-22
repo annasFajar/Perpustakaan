@@ -407,7 +407,7 @@ public class FormBarang extends javax.swing.JPanel {
         javax.swing.JPanel parentPanel  = (javax.swing.JPanel) layout.getParent();
 
         parentPanel.removeAll();
-        parentPanel.add(new navbar.NavMasterBarang());
+        parentPanel.add(new navbar.NavMasterBuku());
         parentPanel.revalidate();
         parentPanel.repaint();
     }//GEN-LAST:event_jButton1ActionPerformed

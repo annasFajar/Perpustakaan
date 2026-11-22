@@ -35,7 +35,7 @@ public class LaporanLabaRugi {
         int bulan = periode[0];
         int tahun = periode[1];
 
-        cetakLaporan(bulan, tahun);
+//        cetakLaporan(bulan, tahun);
     }
 
     private int[] tampilkanDialogPeriode() {

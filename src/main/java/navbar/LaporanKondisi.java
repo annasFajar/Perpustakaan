@@ -14,12 +14,12 @@ import java.sql.ResultSet;
 import javax.swing.table.DefaultTableModel;
 import koneksi.koneksi;
 
-public class Supplier extends javax.swing.JPanel {
+public class LaporanKondisi extends javax.swing.JPanel {
     Connection conn;
     /**
      * Creates new form MasterBarang
      */
-    public Supplier() {
+    public LaporanKondisi() {
         initComponents();
         loadSupplier();
         

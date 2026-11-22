@@ -18,7 +18,7 @@ import net.sf.jasperreports.view.JasperViewer;
  *
  * @author ACER
  */
-public class Penjualan extends javax.swing.JPanel {
+public class Peminjaman extends javax.swing.JPanel {
 
     Connection conn;
     String idBarangDipilih = "";
@@ -29,88 +29,124 @@ public class Penjualan extends javax.swing.JPanel {
     /**
      * Creates new form Penjualan
      */
-    public Penjualan() {
+    String keteranganFinal = "";
+    
+    public Peminjaman() {
         initComponents();
         conn = koneksi.getConnection();
-        autoNoNota();
-        jTextField2.setText(LocalDate.now().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
+        autoNoPO(); // mengisi jTextField1 (ID_Pembelian), jTextField2 (No_PO), dan jTextField3 (tanggal)
         jTextField2.setEditable(false);
         jTextField1.setEditable(false);
-        jTextField5.setEditable(false);
-        jTextField6.setEditable(false);
-        setupJTable3();
+        jTextField3.setEditable(false); // tanggal
+        jTextField5.setEditable(false); // nama barang
+        jTextField6.setEditable(false); // harga beli
+        setupTable();
+        loadSupplier();
+        
+        jTextField8.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e)  { keteranganFinal = jTextField8.getText().trim(); }
+            public void removeUpdate(javax.swing.event.DocumentEvent e)  { keteranganFinal = jTextField8.getText().trim(); }
+            public void changedUpdate(javax.swing.event.DocumentEvent e) { keteranganFinal = jTextField8.getText().trim(); }
+    });
     }
     
-    private void setupJTable3() {
-        jTable3.setModel(new DefaultTableModel(
+    private void setupTable() {
+        jTable1.setModel(new DefaultTableModel(
             new Object[][]{},
-            new String[]{"Nama Barang", "Qty", "Subtotal"}
+            new String[]{"Nama Barang", "Qty", "Harga Beli", "Subtotal"}
         ) {
-            Class[] types = {String.class, Integer.class, String.class};
+            Class[] types = {String.class, Integer.class, String.class, String.class};
             public Class getColumnClass(int i) { return types[i]; }
             public boolean isCellEditable(int r, int c) { return false; }
         });
     }
     
+    private void loadSupplier() {
+        try {
+            jComboBox1.removeAllItems();
+            jComboBox1.addItem("-- Pilih Supplier --");
+            ResultSet rs = conn.createStatement().executeQuery(
+                "SELECT ID_Supplier, Nama_Supplier FROM supplier ORDER BY Nama_Supplier");
+            while (rs.next()) {
+                jComboBox1.addItem(rs.getString("ID_Supplier") + " | " + rs.getString("Nama_Supplier"));
+            }
+        } catch (Exception e) {
+            javax.swing.JOptionPane.showMessageDialog(this, "Gagal load supplier: " + e.getMessage());
+        }
+    }
+    
 
-    // Auto-generate No. Nota
-    private void autoNoNota() {
+    // Auto-generate No. PO dan ID Pembelian
+    private void autoNoPO() {
         try {
             String tanggal = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-            ResultSet rs = conn.createStatement().executeQuery(
-                "SELECT No_Nota FROM penjualan WHERE No_Nota LIKE 'NJ-" + tanggal + "%' " +
-                "ORDER BY No_Nota DESC LIMIT 1");
+ 
+            // Auto ID_Pembelian
+            ResultSet rsId = conn.createStatement().executeQuery(
+                "SELECT COUNT(*) FROM pembelian");
+            rsId.next();
+            String idPembelian = String.format("PMB%03d", rsId.getInt(1) + 1);
+            jTextField1.setText(idPembelian);
+ 
+            // Auto No_PO
+            ResultSet rsPO = conn.createStatement().executeQuery(
+                "SELECT No_PO FROM pembelian WHERE No_PO LIKE 'PO-" + tanggal + "%' " +
+                "ORDER BY No_PO DESC LIMIT 1");
             int urut = 1;
-            if (rs.next()) {
-                String last = rs.getString("No_Nota");
+            if (rsPO.next()) {
+                String last = rsPO.getString("No_PO");
                 urut = Integer.parseInt(last.substring(last.length() - 3)) + 1;
             }
-            jTextField1.setText(String.format("NJ-%s%03d", tanggal, urut));
+            jTextField2.setText(String.format("PO-%s%03d", tanggal, urut));
+ 
+            // Tanggal
+            jTextField3.setText(LocalDate.now().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
+ 
         } catch (Exception e) {
-            jTextField1.setText("NJ-001");
+            jTextField1.setText("PMB001");
+            jTextField2.setText("PO-001");
         }
     }
     
     private void pilihBarang(String[] data) {
         idBarangDipilih = data[0];
-        jTextField5.setText(data[2]);
-        jTextField6.setText(data[3]);
+        jTextField5.setText(data[2]);         // Nama_Barang
+        jTextField6.setText(data[3]);         // Harga_Beli
     }
 
-    // Cari barang saat ketik di jTextField4
+    // Cari barang (semua barang, tidak perlu cek stok > 0 karena ini pembelian)
     private void cariBarang() {
         String keyword = jTextField4.getText().trim();
         if (keyword.isEmpty()) return;
         try {
             PreparedStatement ps = conn.prepareStatement(
-                "SELECT ID_Barang, Kode_Barang, Nama_Barang, Harga_Jual " +
+                "SELECT ID_Barang, Kode_Barang, Nama_Barang, Harga_Beli " +
                 "FROM barang " +
-                "WHERE (Kode_Barang LIKE ? OR Nama_Barang LIKE ?) AND Stok > 0");
+                "WHERE Kode_Barang LIKE ? OR Nama_Barang LIKE ?");
             ps.setString(1, "%" + keyword + "%");
             ps.setString(2, "%" + keyword + "%");
             ResultSet rs = ps.executeQuery();
-
+ 
             java.util.List<String[]> hasil = new java.util.ArrayList<>();
             while (rs.next()) {
                 hasil.add(new String[]{
                     rs.getString("ID_Barang"),
                     rs.getString("Kode_Barang"),
                     rs.getString("Nama_Barang"),
-                    String.valueOf(rs.getDouble("Harga_Jual"))
+                    String.valueOf(rs.getDouble("Harga_Beli"))
                 });
             }
-
+ 
             if (hasil.isEmpty()) {
                 jTextField5.setText("Tidak ditemukan");
                 jTextField6.setText("0");
                 idBarangDipilih = "";
                 return;
             }
-
+ 
             if (hasil.size() == 1) {
                 pilihBarang(hasil.get(0));
             } else {
-                // Popup pilih barang jika hasil lebih dari 1
                 String[] opsi = new String[hasil.size()];
                 for (int i = 0; i < hasil.size(); i++) {
                     opsi[i] = hasil.get(i)[1] + " - " + hasil.get(i)[2] +
@@ -119,7 +155,6 @@ public class Penjualan extends javax.swing.JPanel {
                 String pilihan = (String) javax.swing.JOptionPane.showInputDialog(
                     this, "Pilih barang:", "Hasil Pencarian",
                     javax.swing.JOptionPane.PLAIN_MESSAGE, null, opsi, opsi[0]);
-
                 if (pilihan != null) {
                     int idx = java.util.Arrays.asList(opsi).indexOf(pilihan);
                     pilihBarang(hasil.get(idx));
@@ -131,6 +166,8 @@ public class Penjualan extends javax.swing.JPanel {
     }
 
     // Tambah ke keranjang
+    // PERUBAHAN: kalau barang yang sama sudah ada di keranjang, qty digabung
+    // dan subtotal dihitung ulang, bukan menambah baris baru.
     private void tambahKeKeranjang() {
         if (idBarangDipilih.isEmpty()) {
             javax.swing.JOptionPane.showMessageDialog(this, "Pilih barang terlebih dahulu!");
@@ -138,192 +175,272 @@ public class Penjualan extends javax.swing.JPanel {
         }
         try {
             String namaBarang = jTextField5.getText();
-            double hargaJual  = Double.parseDouble(jTextField6.getText());
+            double hargaBeli  = Double.parseDouble(jTextField6.getText());
             int qtyCnt        = Integer.parseInt(jTextField7.getText().trim());
-            double diskon     = Double.parseDouble(jTextField8.getText().trim());
-            double sub        = (hargaJual * qtyCnt) - diskon;
-
-            // Cek stok
-            PreparedStatement psStok = conn.prepareStatement(
-                "SELECT Stok FROM barang WHERE ID_Barang = ?");
-            psStok.setString(1, idBarangDipilih);
-            ResultSet rs = psStok.executeQuery();
-            rs.next();
-            if (rs.getInt("Stok") < qtyCnt) {
-                javax.swing.JOptionPane.showMessageDialog(this,
-                    "Stok tidak cukup! Stok tersisa: " + rs.getInt("Stok"));
+ 
+            if (qtyCnt <= 0) {
+                javax.swing.JOptionPane.showMessageDialog(this, "Qty harus lebih dari 0!");
                 return;
             }
-
-            // Simpan ke list keranjang
-            keranjang.add(new Object[]{idBarangDipilih, namaBarang, hargaJual, qtyCnt, diskon, sub});
-
-            // Tampilkan di jTable3
-            DefaultTableModel model = (DefaultTableModel) jTable3.getModel();
-            model.addRow(new Object[]{
-                namaBarang,
-                qtyCnt,
-                "Rp " + String.format("%,.0f", sub)
-            });
-
+ 
+            // Cek apakah barang sudah ada di keranjang -> gabung qty
+            int existingIndex = -1;
+            for (int i = 0; i < keranjang.size(); i++) {
+                if (keranjang.get(i)[0].equals(idBarangDipilih)) {
+                    existingIndex = i;
+                    break;
+                }
+            }
+ 
+            DefaultTableModel model = (DefaultTableModel) jTable1.getModel();
+ 
+            if (existingIndex >= 0) {
+                Object[] item = keranjang.get(existingIndex);
+                int qtyBaru = (int) item[3] + qtyCnt;
+                double subBaru = hargaBeli * qtyBaru;
+                item[3] = qtyBaru;
+                item[4] = subBaru;
+ 
+                model.setValueAt(qtyBaru, existingIndex, 1);
+                model.setValueAt("Rp " + String.format("%,.0f", subBaru), existingIndex, 3);
+            } else {
+                double sub = hargaBeli * qtyCnt;
+                // item: [idBarang, namaBarang, hargaBeli, qty, subtotal]
+                keranjang.add(new Object[]{idBarangDipilih, namaBarang, hargaBeli, qtyCnt, sub});
+ 
+                model.addRow(new Object[]{
+                    namaBarang,
+                    qtyCnt,
+                    "Rp " + String.format("%,.0f", hargaBeli),
+                    "Rp " + String.format("%,.0f", sub)
+                });
+            }
+ 
             updateTotal();
             resetInputBarang();
-
+ 
         } catch (NumberFormatException e) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Qty dan Diskon harus berupa angka!");
+            javax.swing.JOptionPane.showMessageDialog(this, "Qty harus berupa angka!");
         } catch (Exception e) {
             javax.swing.JOptionPane.showMessageDialog(this, "Error: " + e.getMessage());
         }
     }
 
-    // Hitung total keranjang
     private double hitungTotal() {
         double total = 0;
-        for (Object[] item : keranjang) total += (double) item[5];
+        for (Object[] item : keranjang) total += (double) item[4];
         return total;
     }
 
     private void updateTotal() {
-        total.setText("Rp " + String.format("%,.0f", hitungTotal()));
+        labelTotal.setText("Rp " + String.format("%,.0f", hitungTotal()));
+        hitungKembalian();
+    }
+    
+        // BARU: parsing input bayar dengan aman.
+    // inputBayar defaultnya berisi teks "-" (lihat initComponents),
+    // jadi perlu ditangani supaya tidak melempar NumberFormatException
+    // saat user belum mengetik apa pun di field ini.
+    private double parseBayar() {
+        String teks = inputBayar.getText().trim();
+        if (teks.isEmpty() || teks.equals("-")) {
+            return 0;
+        }
+        // Buang "Rp", titik, dan spasi kalau user sempat mengetik format rupiah
+        teks = teks.replace("Rp", "").replace(".", "").replace(",", "").trim();
+        if (teks.isEmpty()) {
+            return 0;
+        }
+        try {
+            return Double.parseDouble(teks);
+        } catch (NumberFormatException e) {
+            return -1; // sentinel: nilai tidak valid
+        }
+    }
+    
+        // BARU: hitung & tampilkan kembalian setiap kali bayar atau total berubah.
+    private void hitungKembalian() {
+        double bayar = parseBayar();
+        double total = hitungTotal();
+        if (bayar < 0) {
+            kembalian.setText("Rp -");
+            return;
+        }
+        double sisa = bayar - total;
+        kembalian.setText("Rp " + String.format("%,.0f", sisa));
     }
 
-    private void hitungKembalian(double bayarVal) {
-        double kem = bayarVal - hitungTotal();
-        kembalian.setText("Rp " + String.format("%,.0f", kem));
+    private void resetSemua() {
+        keranjang.clear();
+        ((DefaultTableModel) jTable1.getModel()).setRowCount(0);
+        resetInputBarang();
+        labelTotal.setText("Rp -");
+        kembalian.setText("Rp -");
+        inputBayar.setText("-");
+        jComboBox1.setSelectedIndex(0);
+        keteranganFinal = "";       // ← reset field instance
+        jTextField8.setText("");    // ← baru reset di sini, bukan di resetInputBarang
+        autoNoPO();
     }
 
-    // Reset input barang saja
     private void resetInputBarang() {
         idBarangDipilih = "";
         jTextField4.setText("");
         jTextField5.setText("");
         jTextField6.setText("0");
         jTextField7.setText("1");
-        jTextField8.setText("0");
+//        jTextField8.setText("");
     }
 
     // Reset semua (batal)
-    private void resetSemua() {
-        keranjang.clear();
-        ((DefaultTableModel) jTable3.getModel()).setRowCount(0);
-        resetInputBarang();
-        total.setText("Rp -");
-        bayar.setText("Rp -");
-        kembalian.setText("Rp -");
-        autoNoNota();
-    }
+//    private void resetSemua() {
+//        keranjang.clear();
+//        ((DefaultTableModel) jTable1.getModel()).setRowCount(0);
+//        resetInputBarang();
+//        total.setText("Rp -");
+//        bayar.setText("Rp -");
+//        kembalian.setText("Rp -");
+//        autoNoNota();
+//    }
 
-    // Simpan transaksi ke database
-    private void simpanTransaksi() {
+    private void simpanPembelian() {
         if (keranjang.isEmpty()) {
             javax.swing.JOptionPane.showMessageDialog(this, "Keranjang masih kosong!");
             return;
         }
+        if (jComboBox1.getSelectedIndex() <= 0) {
+            javax.swing.JOptionPane.showMessageDialog(this, "Pilih supplier terlebih dahulu!");
+            return;
+        }
+ 
+        String selectedSupplier = (String) jComboBox1.getSelectedItem();
+        if (selectedSupplier == null || !selectedSupplier.contains(" | ")) {
+            javax.swing.JOptionPane.showMessageDialog(this, "Supplier tidak valid, silakan pilih ulang!");
+            return;
+        }
+        String idSupplier = selectedSupplier.split(" \\| ")[0].trim();
+        if (idSupplier.isEmpty()) {
+            javax.swing.JOptionPane.showMessageDialog(this, "Supplier tidak valid, silakan pilih ulang!");
+            return;
+        }
+ 
+        double totalVal = hitungTotal();
+        double bayarVal = parseBayar();
+ 
+        if (bayarVal < 0) {
+            javax.swing.JOptionPane.showMessageDialog(this, "Uang bayar harus berupa angka yang valid!");
+            return;
+        }
+        if (bayarVal < totalVal) {
+            javax.swing.JOptionPane.showMessageDialog(this,
+                "Uang bayar (Rp " + String.format("%,.0f", bayarVal) +
+                ") kurang dari total (Rp " + String.format("%,.0f", totalVal) + ")!");
+            return;
+        }
+ 
+        double kembalianVal = bayarVal - totalVal;
+ 
+        String idPembelian = jTextField1.getText();
+        String noPO        = jTextField2.getText();
+        String tanggal      = LocalDate.now().toString();
+        String keterangan = keteranganFinal;
+ 
         try {
-            // Input uang bayar
-            String inputBayar = javax.swing.JOptionPane.showInputDialog(
-                this, "Masukkan uang bayar (Rp):", "Uang Bayar",
-                javax.swing.JOptionPane.PLAIN_MESSAGE);
-            if (inputBayar == null || inputBayar.trim().isEmpty()) return;
-
-            double bayarVal = Double.parseDouble(inputBayar.trim().replace(",", ""));
-            double totalVal = hitungTotal();
-
-            if (bayarVal < totalVal) {
-                javax.swing.JOptionPane.showMessageDialog(this, "Uang bayar kurang!");
-                return;
+            conn.setAutoCommit(false);
+ 
+            // Insert pembelian (sekarang termasuk Bayar dan Kembalian)
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO pembelian (ID_Pembelian, No_PO, Tanggal_Pembelian, " +
+                    "Total, Bayar, Kembalian, Keterangan, ID_Pegawai, ID_Supplier) " +
+                    "VALUES (?,?,?,?,?,?,?,?,?)")) {
+                ps.setString(1, idPembelian);
+                ps.setString(2, noPO);
+                ps.setString(3, tanggal);
+                ps.setDouble(4, totalVal);
+                ps.setDouble(5, bayarVal);
+                ps.setDouble(6, kembalianVal);
+                ps.setString(7, keterangan.isEmpty() ? "-" : keterangan);
+                ps.setString(8, "PGW001"); // TODO: ganti dengan ID pegawai login
+                ps.setString(9, idSupplier);
+                ps.executeUpdate();
             }
-
-            double kembalianVal = bayarVal - totalVal;
-
-            // Update label
-            bayar.setText("Rp " + String.format("%,.0f", bayarVal));
-            hitungKembalian(bayarVal);
-
-            // Auto ID_Penjualan
-            ResultSet rsCount = conn.createStatement().executeQuery(
-                "SELECT COUNT(*) FROM penjualan");
-            rsCount.next();
-            String idPenjualan = String.format("PJL%03d", rsCount.getInt(1) + 1);
-
-            String noNota  = jTextField1.getText();
-            String tanggal = LocalDate.now().toString();
-            String pembeli = jTextField3.getText().trim().isEmpty()
-                ? "Umum" : jTextField3.getText().trim();
-
-            // Insert penjualan
-            PreparedStatement ps = conn.prepareStatement(
-                "INSERT INTO penjualan (ID_Penjualan, No_Nota, Tanggal_Penjualan, " +
-                "Nama_Pembeli, Total, Bayar, Kembalian, ID_Pegawai) VALUES (?,?,?,?,?,?,?,?)");
-            ps.setString(1, idPenjualan);
-            ps.setString(2, noNota);
-            ps.setString(3, tanggal);
-            ps.setString(4, pembeli);
-            ps.setDouble(5, totalVal);
-            ps.setDouble(6, bayarVal);
-            ps.setDouble(7, kembalianVal);
-            ps.setString(8, "PGW001"); // ganti dengan ID pegawai login
-            ps.executeUpdate();
-
-            // Insert detail_penjualan & kurangi stok
+ 
+            // Insert detail_pembelian & tambah stok
             for (Object[] item : keranjang) {
-                String idBarang  = (String) item[0];
-                double hargaJual = (double) item[2];
-                int qtyCnt       = (int)    item[3];
-                double diskon    = (double) item[4];
-                double sub       = (double) item[5];
-
-                PreparedStatement ps2 = conn.prepareStatement(
-                    "INSERT INTO detail_penjualan (ID_Penjualan, ID_Barang, Qty, " +
-                    "Harga_Jual, Diskon, Subtotal) VALUES (?,?,?,?,?,?)");
-                ps2.setString(1, idPenjualan);
-                ps2.setString(2, idBarang);
-                ps2.setInt(3, qtyCnt);
-                ps2.setDouble(4, hargaJual);
-                ps2.setDouble(5, diskon);
-                ps2.setDouble(6, sub);
-                ps2.executeUpdate();
-
-                PreparedStatement psUpdate = conn.prepareStatement(
-                    "UPDATE barang SET Stok = Stok - ? WHERE ID_Barang = ?");
-                psUpdate.setInt(1, qtyCnt);
-                psUpdate.setString(2, idBarang);
-                psUpdate.executeUpdate();
+                String idBarang   = (String) item[0];
+                double hargaBeli  = (double) item[2];
+                int qtyCnt        = (int)    item[3];
+                double sub        = (double) item[4];
+ 
+                try (PreparedStatement ps2 = conn.prepareStatement(
+                        "INSERT INTO detail_pembelian (ID_Pembelian, ID_Barang, Qty, " +
+                        "Harga_Beli, Subtotal) VALUES (?,?,?,?,?)")) {
+                    ps2.setString(1, idPembelian);
+                    ps2.setString(2, idBarang);
+                    ps2.setInt(3, qtyCnt);
+                    ps2.setDouble(4, hargaBeli);
+                    ps2.setDouble(5, sub);
+                    ps2.executeUpdate();
+                }
+ 
+                // TAMBAH stok (bukan kurangi, karena ini pembelian/restok)
+                try (PreparedStatement psUpdate = conn.prepareStatement(
+                        "UPDATE barang SET Stok = Stok + ? WHERE ID_Barang = ?")) {
+                    psUpdate.setInt(1, qtyCnt);
+                    psUpdate.setString(2, idBarang);
+                    int affected = psUpdate.executeUpdate();
+                    if (affected == 0) {
+                        throw new SQLException("Barang dengan ID " + idBarang + " tidak ditemukan saat update stok.");
+                    }
+                }
             }
-
-            javax.swing.JOptionPane.showMessageDialog(this, "Transaksi berhasil disimpan!");
-            cetakPDF(idPenjualan); // ← tambah ini
+ 
+            conn.commit();
+ 
+            javax.swing.JOptionPane.showMessageDialog(this, "Pembelian berhasil disimpan!");
+            cetakPDF(idPembelian);
             resetSemua();
-
-        } catch (NumberFormatException e) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Input uang bayar tidak valid!");
+ 
         } catch (Exception e) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Gagal simpan: " + e.getMessage());
+            try {
+                conn.rollback();
+            } catch (SQLException rollbackEx) {
+                rollbackEx.printStackTrace();
+            }
+            javax.swing.JOptionPane.showMessageDialog(this, "Gagal simpan, transaksi dibatalkan: " + e.getMessage());
+            e.printStackTrace();
+        } finally {
+            try {
+                conn.setAutoCommit(true);
+            } catch (SQLException autoCommitEx) {
+                autoCommitEx.printStackTrace();
+            }
         }
     }
     
-    private void cetakPDF(String idPenjualan) {
+    
+    private void cetakPDF(String idPembelian) {
         try {
-            String path = "C:\\Users\\marko\\OneDrive\\Documents\\NetBeansProjects\\appSparePart\\src\\main\\java\\navbar\\LaporanTransaksi.jrxml";
-
+            String path = "C:\\Users\\marko\\OneDrive\\Documents\\NetBeansProjects\\appSparePart\\src\\main\\java\\navbar\\LaporanPembelian.jrxml";
+ 
             java.io.File file = new java.io.File(path);
             if (!file.exists()) {
-                javax.swing.JOptionPane.showMessageDialog(this, 
+                javax.swing.JOptionPane.showMessageDialog(this,
                     "File tidak ditemukan:\n" + file.getAbsolutePath());
                 return;
             }
-
+ 
             JasperReport report = JasperCompileManager.compileReport(path);
-
+ 
             Map<String, Object> params = new HashMap<>();
-            params.put("ID_Penjualan", idPenjualan);
-
+            params.put("ID_Pembelian", idPembelian);
+ 
             JasperPrint print = JasperFillManager.fillReport(report, params, conn);
             JasperViewer.viewReport(print, false);
-
+ 
         } catch (Exception e) {
             e.printStackTrace();
-            javax.swing.JOptionPane.showMessageDialog(this, 
+            javax.swing.JOptionPane.showMessageDialog(this,
                 "Gagal cetak:\n" + e.getClass().getName() + "\n" + e.getMessage());
         }
     }
@@ -366,6 +483,8 @@ public class Penjualan extends javax.swing.JPanel {
         jTextField8 = new javax.swing.JTextField();
         jButton1 = new javax.swing.JButton();
         jButton2 = new javax.swing.JButton();
+        jComboBox1 = new javax.swing.JComboBox<>();
+        nav24 = new javax.swing.JLabel();
         jPanel2 = new javax.swing.JPanel();
         nav23 = new javax.swing.JLabel();
         nav27 = new javax.swing.JLabel();
@@ -373,11 +492,11 @@ public class Penjualan extends javax.swing.JPanel {
         nav29 = new javax.swing.JLabel();
         cetakTransaksi = new javax.swing.JButton();
         jButton4 = new javax.swing.JButton();
-        total = new javax.swing.JLabel();
+        labelTotal = new javax.swing.JLabel();
         kembalian = new javax.swing.JLabel();
-        bayar = new javax.swing.JLabel();
         jScrollPane3 = new javax.swing.JScrollPane();
-        jTable3 = new javax.swing.JTable();
+        jTable1 = new javax.swing.JTable();
+        inputBayar = new javax.swing.JTextField();
 
         setMaximumSize(new java.awt.Dimension(780, 540));
         setMinimumSize(new java.awt.Dimension(780, 540));
@@ -392,7 +511,7 @@ public class Penjualan extends javax.swing.JPanel {
 
         nav9.setFont(new java.awt.Font("Baskerville Old Face", 1, 18)); // NOI18N
         nav9.setForeground(new java.awt.Color(255, 255, 255));
-        nav9.setText("Form Penjualan");
+        nav9.setText("Form Pembelian");
 
         nav10.setFont(new java.awt.Font("Baskerville Old Face", 0, 12)); // NOI18N
         nav10.setForeground(new java.awt.Color(255, 255, 255));
@@ -408,7 +527,7 @@ public class Penjualan extends javax.swing.JPanel {
 
         nav13.setFont(new java.awt.Font("Baskerville Old Face", 0, 12)); // NOI18N
         nav13.setForeground(new java.awt.Color(255, 255, 255));
-        nav13.setText("Penjualan");
+        nav13.setText("Pembelian");
 
         javax.swing.GroupLayout divNavbarLayout = new javax.swing.GroupLayout(divNavbar);
         divNavbar.setLayout(divNavbarLayout);
@@ -447,7 +566,7 @@ public class Penjualan extends javax.swing.JPanel {
             .addGroup(navbarLayout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(divNavbar, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(510, Short.MAX_VALUE))
+                .addContainerGap(501, Short.MAX_VALUE))
         );
         navbarLayout.setVerticalGroup(
             navbarLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -476,17 +595,17 @@ public class Penjualan extends javax.swing.JPanel {
         nav14.setText("Input Barang");
 
         nav15.setFont(new java.awt.Font("Baskerville Old Face", 0, 12)); // NOI18N
-        nav15.setText("No. Nota");
+        nav15.setText("Id. Pembelian");
 
         jTextField1.addActionListener(this::jTextField1ActionPerformed);
 
         jTextField2.addActionListener(this::jTextField2ActionPerformed);
 
         nav16.setFont(new java.awt.Font("Baskerville Old Face", 0, 12)); // NOI18N
-        nav16.setText("Tanggal");
+        nav16.setText("No. PO");
 
         nav17.setFont(new java.awt.Font("Baskerville Old Face", 0, 12)); // NOI18N
-        nav17.setText("Pembeli (ketik bebas / pilih)");
+        nav17.setText("Tanggal Pembelian ");
 
         jTextField3.addActionListener(this::jTextField3ActionPerformed);
 
@@ -501,7 +620,7 @@ public class Penjualan extends javax.swing.JPanel {
         nav19.setText("Nama barang ");
 
         nav20.setFont(new java.awt.Font("Baskerville Old Face", 0, 12)); // NOI18N
-        nav20.setText("Harga Jual");
+        nav20.setText("Harga Beli");
 
         jTextField6.addActionListener(this::jTextField6ActionPerformed);
 
@@ -511,7 +630,7 @@ public class Penjualan extends javax.swing.JPanel {
         nav21.setText("Qty");
 
         nav22.setFont(new java.awt.Font("Baskerville Old Face", 0, 12)); // NOI18N
-        nav22.setText("Diskon (Rp) ");
+        nav22.setText("Keterangan ");
 
         jTextField8.addActionListener(this::jTextField8ActionPerformed);
 
@@ -526,109 +645,129 @@ public class Penjualan extends javax.swing.JPanel {
         jButton2.setText("+ Tambah Ke Keranjang");
         jButton2.addActionListener(this::jButton2ActionPerformed);
 
+        jComboBox1.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Item 1", "Item 2", "Item 3", "Item 4" }));
+
+        nav24.setFont(new java.awt.Font("Baskerville Old Face", 0, 12)); // NOI18N
+        nav24.setText("Supplier");
+
         javax.swing.GroupLayout jPanel1Layout = new javax.swing.GroupLayout(jPanel1);
         jPanel1.setLayout(jPanel1Layout);
         jPanel1Layout.setHorizontalGroup(
             jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel1Layout.createSequentialGroup()
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addComponent(jButton1)
-                .addGap(35, 35, 35)
-                .addComponent(jButton2)
-                .addGap(21, 21, 21))
-            .addGroup(jPanel1Layout.createSequentialGroup()
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addComponent(nav14)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
             .addGroup(jPanel1Layout.createSequentialGroup()
                 .addContainerGap()
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel1Layout.createSequentialGroup()
-                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(jTextField3, javax.swing.GroupLayout.PREFERRED_SIZE, 150, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(nav17))
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(jTextField5, javax.swing.GroupLayout.PREFERRED_SIZE, 150, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(nav19)))
-                    .addComponent(jTextField4)
+                        .addGap(0, 0, Short.MAX_VALUE)
+                        .addComponent(nav14)
+                        .addGap(129, 129, 129))
                     .addGroup(jPanel1Layout.createSequentialGroup()
                         .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(nav18)
                             .addGroup(jPanel1Layout.createSequentialGroup()
-                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(nav20)
-                                    .addComponent(jTextField6, javax.swing.GroupLayout.PREFERRED_SIZE, 78, javax.swing.GroupLayout.PREFERRED_SIZE))
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(nav21)
-                                    .addComponent(jTextField7, javax.swing.GroupLayout.PREFERRED_SIZE, 78, javax.swing.GroupLayout.PREFERRED_SIZE))
-                                .addGap(53, 53, 53)
-                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(nav22)
-                                    .addComponent(jTextField8, javax.swing.GroupLayout.PREFERRED_SIZE, 78, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                                .addGap(6, 6, 6)
+                                .addComponent(nav22)))
+                        .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel1Layout.createSequentialGroup()
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                            .addComponent(jTextField8, javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(jTextField4, javax.swing.GroupLayout.Alignment.LEADING)
                             .addGroup(jPanel1Layout.createSequentialGroup()
                                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                                     .addComponent(jTextField1, javax.swing.GroupLayout.PREFERRED_SIZE, 150, javax.swing.GroupLayout.PREFERRED_SIZE)
                                     .addComponent(nav15))
-                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 39, Short.MAX_VALUE)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(jTextField2, javax.swing.GroupLayout.PREFERRED_SIZE, 150, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(nav16))))
-                        .addContainerGap())))
+                                    .addGroup(jPanel1Layout.createSequentialGroup()
+                                        .addComponent(nav16)
+                                        .addGap(124, 124, 124))
+                                    .addComponent(jTextField2)))
+                            .addGroup(jPanel1Layout.createSequentialGroup()
+                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addComponent(jTextField3, javax.swing.GroupLayout.PREFERRED_SIZE, 150, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                    .addComponent(nav17))
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addGroup(jPanel1Layout.createSequentialGroup()
+                                        .addComponent(nav19)
+                                        .addGap(83, 83, 83))
+                                    .addComponent(jTextField5)))
+                            .addGroup(jPanel1Layout.createSequentialGroup()
+                                .addGap(0, 0, Short.MAX_VALUE)
+                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addComponent(nav20)
+                                    .addComponent(jTextField6, javax.swing.GroupLayout.PREFERRED_SIZE, 103, javax.swing.GroupLayout.PREFERRED_SIZE))
+                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addGroup(jPanel1Layout.createSequentialGroup()
+                                        .addGap(36, 36, 36)
+                                        .addComponent(nav21))
+                                    .addGroup(jPanel1Layout.createSequentialGroup()
+                                        .addGap(28, 28, 28)
+                                        .addComponent(jTextField7, javax.swing.GroupLayout.PREFERRED_SIZE, 42, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                                .addGap(26, 26, 26)
+                                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addComponent(nav24)
+                                    .addComponent(jComboBox1, javax.swing.GroupLayout.PREFERRED_SIZE, 145, javax.swing.GroupLayout.PREFERRED_SIZE))))
+                        .addGap(23, 23, 23))))
             .addGroup(jPanel1Layout.createSequentialGroup()
-                .addContainerGap()
-                .addComponent(nav18)
-                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addGap(23, 23, 23)
+                .addComponent(jButton1)
+                .addGap(35, 35, 35)
+                .addComponent(jButton2)
+                .addGap(0, 0, Short.MAX_VALUE))
         );
         jPanel1Layout.setVerticalGroup(
             jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(jPanel1Layout.createSequentialGroup()
-                .addGap(29, 29, 29)
+                .addGap(28, 28, 28)
                 .addComponent(nav14)
-                .addGap(61, 61, 61)
+                .addGap(34, 34, 34)
                 .addComponent(nav18)
-                .addGap(0, 0, 0)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(jTextField4, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addGap(18, 18, 18)
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(jPanel1Layout.createSequentialGroup()
-                        .addComponent(nav15)
-                        .addGap(0, 0, 0)
-                        .addComponent(jTextField1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                    .addGroup(jPanel1Layout.createSequentialGroup()
-                        .addGap(12, 12, 12)
-                        .addComponent(jTextField2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                    .addComponent(nav16))
-                .addGap(21, 21, 21)
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                    .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                        .addGroup(jPanel1Layout.createSequentialGroup()
-                            .addGap(12, 12, 12)
-                            .addComponent(jTextField5, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                        .addComponent(nav19))
                     .addGroup(jPanel1Layout.createSequentialGroup()
-                        .addComponent(nav17)
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                                .addGroup(jPanel1Layout.createSequentialGroup()
+                                    .addComponent(nav15)
+                                    .addGap(0, 0, 0)
+                                    .addComponent(jTextField1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                                .addGroup(jPanel1Layout.createSequentialGroup()
+                                    .addComponent(nav16)
+                                    .addGap(22, 22, 22)))
+                            .addComponent(jTextField2, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addGap(18, 18, 18)
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                                .addGroup(jPanel1Layout.createSequentialGroup()
+                                    .addComponent(nav19)
+                                    .addGap(22, 22, 22))
+                                .addGroup(jPanel1Layout.createSequentialGroup()
+                                    .addComponent(nav17)
+                                    .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                    .addComponent(jTextField3, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                            .addComponent(jTextField5, javax.swing.GroupLayout.Alignment.TRAILING, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                        .addGap(18, 18, 18)
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                            .addComponent(nav20)
+                            .addComponent(nav24)
+                            .addComponent(nav21))
                         .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(jTextField3, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addGap(26, 26, 26)
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                    .addGroup(jPanel1Layout.createSequentialGroup()
-                        .addComponent(nav20)
-                        .addGap(0, 0, 0)
-                        .addComponent(jTextField6, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                    .addGroup(javax.swing.GroupLayout.Alignment.LEADING, jPanel1Layout.createSequentialGroup()
-                        .addComponent(nav21)
-                        .addGap(0, 0, 0)
-                        .addComponent(jTextField7, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
-                    .addGroup(jPanel1Layout.createSequentialGroup()
-                        .addComponent(nav22)
-                        .addGap(0, 0, 0)
-                        .addComponent(jTextField8, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 52, Short.MAX_VALUE)
+                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
+                            .addComponent(jComboBox1)
+                            .addComponent(jTextField6, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                    .addComponent(jTextField7, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addGap(18, 18, 18)
+                .addComponent(nav22)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(jTextField8, javax.swing.GroupLayout.PREFERRED_SIZE, 52, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(18, 18, 18)
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(jButton1)
                     .addComponent(jButton2))
-                .addGap(57, 57, 57))
+                .addGap(36, 36, 36))
         );
 
         jPanel2.setMaximumSize(new java.awt.Dimension(330, 0));
@@ -657,16 +796,13 @@ public class Penjualan extends javax.swing.JPanel {
         jButton4.setText("Batal");
         jButton4.addActionListener(this::jButton4ActionPerformed);
 
-        total.setFont(new java.awt.Font("Baskerville Old Face", 0, 14)); // NOI18N
-        total.setText("Rp -");
+        labelTotal.setFont(new java.awt.Font("Baskerville Old Face", 0, 14)); // NOI18N
+        labelTotal.setText("Rp -");
 
         kembalian.setFont(new java.awt.Font("Baskerville Old Face", 0, 14)); // NOI18N
         kembalian.setText("Rp -");
 
-        bayar.setFont(new java.awt.Font("Baskerville Old Face", 0, 14)); // NOI18N
-        bayar.setText("Rp -");
-
-        jTable3.setModel(new javax.swing.table.DefaultTableModel(
+        jTable1.setModel(new javax.swing.table.DefaultTableModel(
             new Object [][] {
                 {null, null, null},
                 {null, null, null},
@@ -684,7 +820,10 @@ public class Penjualan extends javax.swing.JPanel {
                 return types [columnIndex];
             }
         });
-        jScrollPane3.setViewportView(jTable3);
+        jScrollPane3.setViewportView(jTable1);
+
+        inputBayar.setText("-");
+        inputBayar.addActionListener(this::inputBayarActionPerformed);
 
         javax.swing.GroupLayout jPanel2Layout = new javax.swing.GroupLayout(jPanel2);
         jPanel2.setLayout(jPanel2Layout);
@@ -697,20 +836,23 @@ public class Penjualan extends javax.swing.JPanel {
                         .addComponent(nav23))
                     .addGroup(jPanel2Layout.createSequentialGroup()
                         .addGap(22, 22, 22)
-                        .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addComponent(jScrollPane3, javax.swing.GroupLayout.PREFERRED_SIZE, 325, javax.swing.GroupLayout.PREFERRED_SIZE)
-                            .addComponent(nav28)
+                        .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
                             .addGroup(jPanel2Layout.createSequentialGroup()
-                                .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING, false)
-                                    .addComponent(bayar, javax.swing.GroupLayout.Alignment.LEADING, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                                    .addComponent(jButton4, javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(nav27, javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(total, javax.swing.GroupLayout.Alignment.LEADING, javax.swing.GroupLayout.DEFAULT_SIZE, 157, Short.MAX_VALUE))
+                                .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                    .addComponent(nav27)
+                                    .addComponent(labelTotal, javax.swing.GroupLayout.PREFERRED_SIZE, 157, javax.swing.GroupLayout.PREFERRED_SIZE)
+                                    .addComponent(nav29)
+                                    .addComponent(kembalian, javax.swing.GroupLayout.PREFERRED_SIZE, 92, javax.swing.GroupLayout.PREFERRED_SIZE))
                                 .addGap(40, 40, 40)
                                 .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(cetakTransaksi, javax.swing.GroupLayout.PREFERRED_SIZE, 138, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(nav29)
-                                    .addComponent(kembalian, javax.swing.GroupLayout.PREFERRED_SIZE, 92, javax.swing.GroupLayout.PREFERRED_SIZE))))))
+                                    .addComponent(nav28)
+                                    .addComponent(inputBayar)))
+                            .addComponent(jScrollPane3, javax.swing.GroupLayout.PREFERRED_SIZE, 325, javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addGroup(jPanel2Layout.createSequentialGroup()
+                                .addGap(43, 43, 43)
+                                .addComponent(jButton4)
+                                .addGap(40, 40, 40)
+                                .addComponent(cetakTransaksi, javax.swing.GroupLayout.PREFERRED_SIZE, 138, javax.swing.GroupLayout.PREFERRED_SIZE)))))
                 .addContainerGap(12, Short.MAX_VALUE))
         );
         jPanel2Layout.setVerticalGroup(
@@ -719,26 +861,25 @@ public class Penjualan extends javax.swing.JPanel {
                 .addGap(30, 30, 30)
                 .addComponent(nav23)
                 .addGap(34, 34, 34)
-                .addComponent(jScrollPane3, javax.swing.GroupLayout.PREFERRED_SIZE, 94, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addComponent(jScrollPane3, javax.swing.GroupLayout.PREFERRED_SIZE, 143, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(nav27)
+                    .addComponent(nav28))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel2Layout.createSequentialGroup()
-                        .addComponent(nav28)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(bayar)
+                        .addComponent(labelTotal)
                         .addGap(18, 18, 18)
-                        .addComponent(nav27)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(total))
-                    .addGroup(jPanel2Layout.createSequentialGroup()
                         .addComponent(nav29)
-                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                        .addComponent(kembalian)))
-                .addGap(53, 53, 53)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(kembalian))
+                    .addComponent(inputBayar, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addGap(50, 50, 50)
                 .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(cetakTransaksi)
                     .addComponent(jButton4))
-                .addGap(52, 52, 52))
+                .addGap(27, 27, 27))
         );
 
         javax.swing.GroupLayout mainContainLayout = new javax.swing.GroupLayout(mainContain);
@@ -747,8 +888,8 @@ public class Penjualan extends javax.swing.JPanel {
             mainContainLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(mainContainLayout.createSequentialGroup()
                 .addContainerGap()
-                .addComponent(jPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 351, Short.MAX_VALUE)
-                .addGap(18, 18, 18)
+                .addComponent(jPanel1, javax.swing.GroupLayout.DEFAULT_SIZE, 373, Short.MAX_VALUE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addContainerGap())
         );
@@ -823,7 +964,7 @@ public class Penjualan extends javax.swing.JPanel {
     }//GEN-LAST:event_jButton2ActionPerformed
 
     private void cetakTransaksiActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cetakTransaksiActionPerformed
-        simpanTransaksi();
+        simpanPembelian();
     }//GEN-LAST:event_cetakTransaksiActionPerformed
 
     private void jButton4ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton4ActionPerformed
@@ -831,18 +972,23 @@ public class Penjualan extends javax.swing.JPanel {
         resetSemua();
     }//GEN-LAST:event_jButton4ActionPerformed
 
+    private void inputBayarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_inputBayarActionPerformed
+        hitungKembalian();
+    }//GEN-LAST:event_inputBayarActionPerformed
+
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
-    private javax.swing.JLabel bayar;
     private javax.swing.JButton cetakTransaksi;
     private javax.swing.JPanel divNavbar;
+    private javax.swing.JTextField inputBayar;
     private javax.swing.JButton jButton1;
     private javax.swing.JButton jButton2;
     private javax.swing.JButton jButton4;
+    private javax.swing.JComboBox<String> jComboBox1;
     private javax.swing.JPanel jPanel1;
     private javax.swing.JPanel jPanel2;
     private javax.swing.JScrollPane jScrollPane3;
-    private javax.swing.JTable jTable3;
+    private javax.swing.JTable jTable1;
     private javax.swing.JTextField jTextField1;
     private javax.swing.JTextField jTextField2;
     private javax.swing.JTextField jTextField3;
@@ -852,6 +998,7 @@ public class Penjualan extends javax.swing.JPanel {
     private javax.swing.JTextField jTextField7;
     private javax.swing.JTextField jTextField8;
     private javax.swing.JLabel kembalian;
+    private javax.swing.JLabel labelTotal;
     private javax.swing.JPanel layout;
     private javax.swing.JPanel mainContain;
     private javax.swing.JLabel nav10;
@@ -868,11 +1015,11 @@ public class Penjualan extends javax.swing.JPanel {
     private javax.swing.JLabel nav21;
     private javax.swing.JLabel nav22;
     private javax.swing.JLabel nav23;
+    private javax.swing.JLabel nav24;
     private javax.swing.JLabel nav27;
     private javax.swing.JLabel nav28;
     private javax.swing.JLabel nav29;
     private javax.swing.JLabel nav9;
     private javax.swing.JPanel navbar;
-    private javax.swing.JLabel total;
     // End of variables declaration//GEN-END:variables
 }

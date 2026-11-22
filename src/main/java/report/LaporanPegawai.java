@@ -19,7 +19,7 @@ import net.sf.jasperreports.view.JasperViewer;
 public class LaporanPegawai extends JPanel {
 
     public LaporanPegawai() {
-        cetakLaporan();
+//        cetakLaporan();
     }
 
     private void cetakLaporan() {

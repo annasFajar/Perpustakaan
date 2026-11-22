@@ -252,7 +252,7 @@ public class FormSupplier extends javax.swing.JPanel {
         parent.removeAll();
         javax.swing.JPanel grandParent = (javax.swing.JPanel) parent.getParent();
         grandParent.removeAll();
-        grandParent.add(new navbar.Supplier());
+        grandParent.add(new navbar.Penerbit());
         grandParent.revalidate();
         grandParent.repaint();
     }//GEN-LAST:event_kembaliActionPerformed

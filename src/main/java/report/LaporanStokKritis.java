@@ -22,7 +22,7 @@ import net.sf.jasperreports.view.JasperViewer;
 public class LaporanStokKritis {
 
     public LaporanStokKritis() {
-        cetakLaporan();
+//        cetakLaporan();
     }
 
     private void cetakLaporan() {

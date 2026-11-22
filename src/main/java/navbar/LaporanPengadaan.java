@@ -4,88 +4,73 @@
  */
 package navbar;
 
-//import component.FormBarang;
-
-import component.FormBarang;
+/**
+ *
+ * @author ACER
+ */
+import component.FormSupplier;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import javax.swing.table.DefaultTableModel;
 import koneksi.koneksi;
 
-
-/**
- *
- * @author ACER
- */
-
-public class NavMasterBarang extends javax.swing.JPanel {
+public class LaporanPengadaan extends javax.swing.JPanel {
     Connection conn;
     /**
      * Creates new form MasterBarang
      */
-    public NavMasterBarang() {
+    public LaporanPengadaan() {
         initComponents();
-        loadBarang();
+        loadSupplier();
         
-        // Hapus placeholder saat diklik
-        cariBarang.addFocusListener(new java.awt.event.FocusAdapter() {
+        cariSupplier.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override
             public void focusGained(java.awt.event.FocusEvent e) {
-                if (cariBarang.getText().equals("Cari nama / Kode barang...")) {
-                    cariBarang.setText("");
+                if (cariSupplier.getText().equals("Cari nama / Kode supplier...")) {
+                    cariSupplier.setText("");
                 }
             }
             @Override
             public void focusLost(java.awt.event.FocusEvent e) {
-                if (cariBarang.getText().isEmpty()) {
-                    cariBarang.setText("Cari nama / Kode barang...");
-                    loadBarang(); // tampilkan semua saat field dikosongkan
+                if (cariSupplier.getText().isEmpty()) {
+                    cariSupplier.setText("Cari nama / Kode supplier...");
+                    loadSupplier();
                 }
             }
         });
     }
-    
-public void loadBarang() {
+
+    public void loadSupplier() {
     try {
         conn = koneksi.getConnection();
-        
-        // Total stok semua barang
+
+        // Total supplier
         ResultSet rsTotal = conn.createStatement().executeQuery(
-            "SELECT COUNT(*) FROM barang");
+            "SELECT COUNT(*) FROM supplier");
         rsTotal.next();
-        nav14.setText("Daftar Spare Part  |  " + rsTotal.getInt(1) + " barang");
-        
+        nav14.setText("Daftar Supplier  |  " + rsTotal.getInt(1) + " supplier");
+
         // Data tabel
         ResultSet rs = conn.createStatement().executeQuery(
-            "SELECT b.Kode_Barang, b.Nama_Barang, k.Nama_Kategori, " +
-            "b.Harga_Jual, b.Stok, " +
-            "CASE " +
-            "  WHEN b.Stok <= b.Stok_Minimum THEN 'Kritis' " +
-            "  WHEN b.Stok <= b.Stok_Minimum * 2 THEN 'Menipis' " +
-            "  ELSE 'Aman' " +
-            "END AS Status " +
-            "FROM barang b " +
-            "JOIN kategori k ON b.Kategori_ID_Kategori = k.ID_Kategori " +
-            "ORDER BY b.Kode_Barang ASC");
+            "SELECT ID_Supplier, Nama_Supplier, Telepon, Pic " +
+            "FROM supplier ORDER BY ID_Supplier ASC");
 
         DefaultTableModel model = (DefaultTableModel) jTable3.getModel();
         model.setRowCount(0);
         while (rs.next()) {
             model.addRow(new Object[]{
-                rs.getString("Kode_Barang"),
-                rs.getString("Nama_Barang"),
-                rs.getString("Nama_Kategori"),
-                "Rp " + String.format("%,.0f", rs.getDouble("Harga_Jual")),
-                rs.getInt("Stok"),
-                rs.getString("Status"),
+                rs.getString("ID_Supplier"),
+                rs.getString("Nama_Supplier"),
+                rs.getString("Telepon"),
+                rs.getString("Pic"),
                 "Edit"
             });
         }
 
-    } catch (Exception e) {
-        javax.swing.JOptionPane.showMessageDialog(this, "Gagal load barang: " + e.getMessage());
+        } catch (Exception e) {
+            javax.swing.JOptionPane.showMessageDialog(this, "Gagal load supplier: " + e.getMessage());
+        }
     }
-}
     /**
      * This method is called from within the constructor to initialize the form.
      * WARNING: Do NOT modify this code. The content of this method is always
@@ -104,15 +89,15 @@ public void loadBarang() {
         nav13 = new javax.swing.JLabel();
         layout = new javax.swing.JPanel();
         mainContain = new javax.swing.JPanel();
-        jPanel1 = new javax.swing.JPanel();
-        cariBarang = new javax.swing.JTextField();
-        jButton1 = new javax.swing.JButton();
-        nav14 = new javax.swing.JLabel();
         jScrollPane3 = new javax.swing.JScrollPane();
         jTable3 = new javax.swing.JTable();
+        cariSupplier = new javax.swing.JTextField();
+        jButton1 = new javax.swing.JButton();
+        nav14 = new javax.swing.JLabel();
 
         setMaximumSize(new java.awt.Dimension(780, 540));
         setMinimumSize(new java.awt.Dimension(780, 540));
+        setPreferredSize(new java.awt.Dimension(780, 540));
         setLayout(new java.awt.BorderLayout());
 
         navbar.setBackground(new java.awt.Color(11, 11, 101));
@@ -124,7 +109,7 @@ public void loadBarang() {
 
         nav9.setFont(new java.awt.Font("Baskerville Old Face", 1, 18)); // NOI18N
         nav9.setForeground(new java.awt.Color(255, 255, 255));
-        nav9.setText("Master Barang");
+        nav9.setText("Supplier");
 
         nav10.setFont(new java.awt.Font("Baskerville Old Face", 0, 12)); // NOI18N
         nav10.setForeground(new java.awt.Color(255, 255, 255));
@@ -140,7 +125,7 @@ public void loadBarang() {
 
         nav13.setFont(new java.awt.Font("Baskerville Old Face", 0, 12)); // NOI18N
         nav13.setForeground(new java.awt.Color(255, 255, 255));
-        nav13.setText("Barang");
+        nav13.setText("Supplier");
 
         javax.swing.GroupLayout divNavbarLayout = new javax.swing.GroupLayout(divNavbar);
         divNavbar.setLayout(divNavbarLayout);
@@ -179,7 +164,7 @@ public void loadBarang() {
             .addGroup(navbarLayout.createSequentialGroup()
                 .addContainerGap()
                 .addComponent(divNavbar, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(521, Short.MAX_VALUE))
+                .addContainerGap(561, Short.MAX_VALUE))
         );
         navbarLayout.setVerticalGroup(
             navbarLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -199,167 +184,145 @@ public void loadBarang() {
         mainContain.setMaximumSize(new java.awt.Dimension(695, 310));
         mainContain.setMinimumSize(new java.awt.Dimension(695, 310));
         mainContain.setPreferredSize(new java.awt.Dimension(695, 310));
-        mainContain.setLayout(new java.awt.BorderLayout());
-
-        jPanel1.setBackground(new java.awt.Color(204, 204, 255));
-
-        cariBarang.setText("Cari nama / Kode barang...");
-        cariBarang.setMaximumSize(new java.awt.Dimension(92, 22));
-        cariBarang.setMinimumSize(new java.awt.Dimension(92, 22));
-        cariBarang.addActionListener(this::cariBarangActionPerformed);
-
-        jButton1.setText("Tambah Barang");
-        jButton1.setMaximumSize(new java.awt.Dimension(120, 23));
-        jButton1.setMinimumSize(new java.awt.Dimension(120, 23));
-        jButton1.setPreferredSize(new java.awt.Dimension(120, 23));
-        jButton1.addActionListener(this::jButton1ActionPerformed);
-
-        nav14.setFont(new java.awt.Font("Baskerville Old Face", 1, 14)); // NOI18N
-        nav14.setText("Daftar Spare Part");
-
-        jScrollPane3.setBackground(new java.awt.Color(204, 255, 255));
 
         jTable3.setModel(new javax.swing.table.DefaultTableModel(
             new Object [][] {
-                {null, null, null, null, null, null},
-                {null, null, null, null, null, null}
+                {null, null, null, null},
+                {null, null, null, null},
+                {null, null, null, null}
             },
             new String [] {
-                "Kode", "Nama Barang", "Kategori", "Harga Jual", "Stok", "Status"
+                "Kode", "Nama Supplier", "Telepon", "Pic"
             }
         ) {
             Class[] types = new Class [] {
-                java.lang.String.class, java.lang.String.class, java.lang.String.class, java.lang.String.class, java.lang.Integer.class, java.lang.String.class
+                java.lang.String.class, java.lang.String.class, java.lang.String.class, java.lang.String.class
             };
 
             public Class getColumnClass(int columnIndex) {
                 return types [columnIndex];
             }
         });
-        jTable3.setMaximumSize(new java.awt.Dimension(999, 999));
+        jTable3.setMaximumSize(new java.awt.Dimension(375, 60));
         jTable3.setMinimumSize(new java.awt.Dimension(375, 60));
         jTable3.setPreferredSize(new java.awt.Dimension(375, 400));
         jScrollPane3.setViewportView(jTable3);
 
-        javax.swing.GroupLayout jPanel1Layout = new javax.swing.GroupLayout(jPanel1);
-        jPanel1.setLayout(jPanel1Layout);
-        jPanel1Layout.setHorizontalGroup(
-            jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(jPanel1Layout.createSequentialGroup()
-                .addContainerGap()
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(jPanel1Layout.createSequentialGroup()
-                        .addComponent(jScrollPane3)
-                        .addContainerGap())
-                    .addGroup(jPanel1Layout.createSequentialGroup()
-                        .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                            .addGroup(jPanel1Layout.createSequentialGroup()
-                                .addComponent(cariBarang, javax.swing.GroupLayout.PREFERRED_SIZE, 575, javax.swing.GroupLayout.PREFERRED_SIZE)
-                                .addGap(18, 18, 18)
-                                .addComponent(jButton1, javax.swing.GroupLayout.PREFERRED_SIZE, 136, javax.swing.GroupLayout.PREFERRED_SIZE))
-                            .addComponent(nav14))
-                        .addGap(15, 15, Short.MAX_VALUE))))
-        );
-        jPanel1Layout.setVerticalGroup(
-            jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(jPanel1Layout.createSequentialGroup()
-                .addContainerGap()
-                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                    .addComponent(cariBarang, javax.swing.GroupLayout.PREFERRED_SIZE, 33, javax.swing.GroupLayout.PREFERRED_SIZE)
-                    .addComponent(jButton1, javax.swing.GroupLayout.PREFERRED_SIZE, 33, javax.swing.GroupLayout.PREFERRED_SIZE))
-                .addGap(31, 31, 31)
-                .addComponent(nav14)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                .addComponent(jScrollPane3, javax.swing.GroupLayout.DEFAULT_SIZE, 363, Short.MAX_VALUE)
-                .addContainerGap())
-        );
+        cariSupplier.setText("Cari nama / Kode supplier...");
+        cariSupplier.setHighlighter(null);
+        cariSupplier.setMaximumSize(new java.awt.Dimension(92, 22));
+        cariSupplier.setMinimumSize(new java.awt.Dimension(92, 22));
+        cariSupplier.addActionListener(this::cariSupplierActionPerformed);
 
-        mainContain.add(jPanel1, java.awt.BorderLayout.CENTER);
+        jButton1.setText("Tambah Supplier");
+        jButton1.addActionListener(this::jButton1ActionPerformed);
+
+        nav14.setFont(new java.awt.Font("Baskerville Old Face", 1, 14)); // NOI18N
+        nav14.setText("Daftar Supplier");
+
+        javax.swing.GroupLayout mainContainLayout = new javax.swing.GroupLayout(mainContain);
+        mainContain.setLayout(mainContainLayout);
+        mainContainLayout.setHorizontalGroup(
+            mainContainLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(mainContainLayout.createSequentialGroup()
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addGroup(mainContainLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
+                    .addComponent(nav14)
+                    .addGroup(mainContainLayout.createSequentialGroup()
+                        .addComponent(cariSupplier, javax.swing.GroupLayout.PREFERRED_SIZE, 560, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addGap(18, 18, 18)
+                        .addComponent(jButton1, javax.swing.GroupLayout.PREFERRED_SIZE, 151, javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addComponent(jScrollPane3))
+                .addContainerGap(15, Short.MAX_VALUE))
+        );
+        mainContainLayout.setVerticalGroup(
+            mainContainLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, mainContainLayout.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(mainContainLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(cariSupplier, javax.swing.GroupLayout.DEFAULT_SIZE, 32, Short.MAX_VALUE)
+                    .addComponent(jButton1, javax.swing.GroupLayout.DEFAULT_SIZE, 32, Short.MAX_VALUE))
+                .addGap(32, 32, 32)
+                .addComponent(nav14)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(jScrollPane3, javax.swing.GroupLayout.PREFERRED_SIZE, 352, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addContainerGap(16, Short.MAX_VALUE))
+        );
 
         javax.swing.GroupLayout layoutLayout = new javax.swing.GroupLayout(layout);
         layout.setLayout(layoutLayout);
         layoutLayout.setHorizontalGroup(
             layoutLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(layoutLayout.createSequentialGroup()
-                .addGap(15, 15, 15)
-                .addComponent(mainContain, javax.swing.GroupLayout.DEFAULT_SIZE, 750, Short.MAX_VALUE)
+                .addContainerGap(15, Short.MAX_VALUE)
+                .addComponent(mainContain, javax.swing.GroupLayout.PREFERRED_SIZE, 750, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addContainerGap(15, Short.MAX_VALUE))
         );
         layoutLayout.setVerticalGroup(
             layoutLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(layoutLayout.createSequentialGroup()
                 .addGap(15, 15, 15)
-                .addComponent(mainContain, javax.swing.GroupLayout.DEFAULT_SIZE, 460, Short.MAX_VALUE)
+                .addComponent(mainContain, javax.swing.GroupLayout.PREFERRED_SIZE, 460, javax.swing.GroupLayout.PREFERRED_SIZE)
                 .addContainerGap(65, Short.MAX_VALUE))
         );
 
         add(layout, java.awt.BorderLayout.CENTER);
     }// </editor-fold>//GEN-END:initComponents
 
-    private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
-        mainContain.removeAll();
-        mainContain.add(new FormBarang());
-        mainContain.repaint();
-        mainContain.revalidate();
-    }//GEN-LAST:event_jButton1ActionPerformed
+    private void cariSupplierActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cariSupplierActionPerformed
+        String keyword = cariSupplier.getText().trim().toLowerCase();
 
-    private void cariBarangActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cariBarangActionPerformed
-        String keyword = cariBarang.getText().trim().toLowerCase();
-
-        // Jika kosong atau placeholder, tampilkan semua
-        if (keyword.isEmpty() || keyword.equals("cari nama / kode barang...")) {
-            loadBarang();
+        if (keyword.isEmpty() || keyword.equals("cari nama / kode supplier...")) {
+            loadSupplier();
             return;
         }
 
         try {
             conn = koneksi.getConnection();
             ResultSet rs = conn.createStatement().executeQuery(
-                "SELECT b.Kode_Barang, b.Nama_Barang, k.Nama_Kategori, " +
-                "b.Harga_Jual, b.Stok, " +
-                "CASE " +
-                "  WHEN b.Stok <= b.Stok_Minimum THEN 'Kritis' " +
-                "  WHEN b.Stok <= b.Stok_Minimum * 2 THEN 'Menipis' " +
-                "  ELSE 'Aman' " +
-                "END AS Status " +
-                "FROM barang b " +
-                "JOIN kategori k ON b.Kategori_ID_Kategori = k.ID_Kategori " +
-                "WHERE LOWER(b.Kode_Barang) LIKE '%" + keyword + "%' " +
-                "   OR LOWER(b.Nama_Barang) LIKE '%" + keyword + "%' " +
-                "   OR LOWER(k.Nama_Kategori) LIKE '%" + keyword + "%' " +
-                "ORDER BY b.Kode_Barang ASC");
+                "SELECT ID_Supplier, Nama_Supplier, Telepon, Pic " +
+                "FROM supplier " +
+                "WHERE LOWER(ID_Supplier)    LIKE '%" + keyword + "%' " +
+                "   OR LOWER(Nama_Supplier)  LIKE '%" + keyword + "%' " +
+                "   OR LOWER(Telepon)        LIKE '%" + keyword + "%' " +
+                "   OR LOWER(Pic)            LIKE '%" + keyword + "%' " +
+                "ORDER BY ID_Supplier ASC");
 
             DefaultTableModel model = (DefaultTableModel) jTable3.getModel();
             model.setRowCount(0);
             while (rs.next()) {
                 model.addRow(new Object[]{
-                    rs.getString("Kode_Barang"),
-                    rs.getString("Nama_Barang"),
-                    rs.getString("Nama_Kategori"),
-                    "Rp " + String.format("%,.0f", rs.getDouble("Harga_Jual")),
-                    rs.getInt("Stok"),
-                    rs.getString("Status")
+                    rs.getString("ID_Supplier"),
+                    rs.getString("Nama_Supplier"),
+                    rs.getString("Telepon"),
+                    rs.getString("Pic")
                 });
             }
 
-            // Info jika tidak ditemukan
             if (model.getRowCount() == 0) {
                 javax.swing.JOptionPane.showMessageDialog(this,
-                    "Barang dengan kata kunci \"" + keyword + "\" tidak ditemukan.");
-                loadBarang(); // kembali tampilkan semua
+                    "Supplier dengan kata kunci \"" + keyword + "\" tidak ditemukan.");
+                loadSupplier();
             }
 
         } catch (Exception e) {
             javax.swing.JOptionPane.showMessageDialog(this, "Gagal mencari: " + e.getMessage());
         }
-    }//GEN-LAST:event_cariBarangActionPerformed
+    }//GEN-LAST:event_cariSupplierActionPerformed
+
+    private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
+        layout.removeAll();
+        layout.setLayout(new java.awt.BorderLayout());
+        layout.add(new FormSupplier(), java.awt.BorderLayout.CENTER);
+        layout.revalidate();
+        layout.repaint();
+    }//GEN-LAST:event_jButton1ActionPerformed
 
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
-    private javax.swing.JTextField cariBarang;
+    private javax.swing.JTextField cariSupplier;
     private javax.swing.JPanel divNavbar;
     private javax.swing.JButton jButton1;
-    private javax.swing.JPanel jPanel1;
     private javax.swing.JScrollPane jScrollPane3;
     private javax.swing.JTable jTable3;
     private javax.swing.JPanel layout;

@@ -18,7 +18,7 @@ import net.sf.jasperreports.view.JasperViewer;
  *
  * @author ACER
  */
-public class Pembelian extends javax.swing.JPanel {
+public class Pengembalian extends javax.swing.JPanel {
 
     Connection conn;
     String idBarangDipilih = "";
@@ -31,7 +31,7 @@ public class Pembelian extends javax.swing.JPanel {
      */
     String keteranganFinal = "";
     
-    public Pembelian() {
+    public Pengembalian() {
         initComponents();
         conn = koneksi.getConnection();
         autoNoPO(); // mengisi jTextField1 (ID_Pembelian), jTextField2 (No_PO), dan jTextField3 (tanggal)

@@ -9,24 +9,375 @@ package navbar;
  * @author ACER
  */
 import javax.swing.*;
+import java.awt.*;
 import java.sql.*;
+import javax.swing.border.*;
+import javax.swing.table.*;
 import koneksi.koneksi;
 import javax.swing.table.DefaultTableModel;
 
-public class Dashboard extends javax.swing.JPanel {
+public class Dashboard extends JPanel {
 
     /**
      * Creates new form Dashboard
      */
-    Connection conn;
-    
+
+    // ===== Warna (diambil dari desain HTML) =====
+    private static final Color C_BG      = new Color(0xEEF0F4);
+    private static final Color C_BORDER  = new Color(0xDEE2E6);
+    private static final Color C_HEAD    = new Color(0xF8F9FA);
+    private static final Color C_THEAD   = new Color(0xF1F3F5);
+    private static final Color C_TEXT    = new Color(0x212529);
+    private static final Color C_MUTED   = new Color(0x6C757D);
+    private static final Color C_SELECT  = new Color(0xE8EAF6);
+
+    private static final Color C_BLUE    = new Color(0x1565C0);
+    private static final Color C_GREEN   = new Color(0x2E7D32);
+    private static final Color C_ORANGE  = new Color(0xE65100);
+    private static final Color C_RED     = new Color(0xB71C1C);
+
+    private static final String FONT = "Segoe UI";
+
+    // ===== Komponen yang diisi data =====
+    private final StatCard cardJudul    = new StatCard(C_BLUE,   "Total judul");
+    private final StatCard cardPeminjam = new StatCard(C_GREEN,  "Peminjam");
+    private final StatCard cardDipinjam = new StatCard(C_ORANGE, "Sedang dipinjam");
+    private final StatCard cardTindakan = new StatCard(C_RED,    "Perlu tindakan");
+
+    private final DefaultTableModel modelPinjam = newModel("No. pinjam", "Peminjam", "Buku", "Status");
+    private final DefaultTableModel modelTindak = newModel("Judul", "Rak", "Kondisi");
+
+    private Connection conn;
+
     public Dashboard() {
-        initComponents();
+        buildUI();
         loadDashboard();
-        buildResponsiveLayout();   
-        conn = koneksi.getConnection();
     }
 
+    // =====================================================================
+    //  UI
+    // =====================================================================
+    private void buildUI() {
+        setLayout(new BorderLayout());
+        setBackground(C_BG);
+
+        // --- Top bar: "Dashboard  › Master Data"
+        JLabel title = new JLabel("Dashboard");
+        title.setFont(new Font(FONT, Font.BOLD, 14));
+        title.setForeground(C_TEXT);
+        JLabel crumb = new JLabel("\u203A Master Data");
+        crumb.setFont(new Font(FONT, Font.PLAIN, 13));
+        crumb.setForeground(C_MUTED);
+        JPanel topWrap = new JPanel(new GridBagLayout());
+        topWrap.setBackground(Color.WHITE);
+        topWrap.setPreferredSize(new Dimension(0, 48));
+        topWrap.setBorder(new MatteBorder(0, 0, 1, 0, C_BORDER));
+        GridBagConstraints g = new GridBagConstraints();
+        g.anchor = GridBagConstraints.WEST;
+        g.weightx = 1;
+        g.insets = new Insets(0, 20, 0, 0);
+        JPanel titleRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        titleRow.setOpaque(false);
+        titleRow.add(title);
+        titleRow.add(crumb);
+        topWrap.add(titleRow, g);
+        add(topWrap, BorderLayout.NORTH);
+
+        // --- Isi
+        JPanel content = new JPanel(new BorderLayout(0, 14));
+        content.setBackground(C_BG);
+        content.setBorder(new EmptyBorder(16, 16, 16, 16));
+
+        JPanel stats = new JPanel(new GridLayout(1, 4, 12, 0));
+        stats.setOpaque(false);
+        stats.setPreferredSize(new Dimension(0, 92));
+        stats.add(cardJudul);
+        stats.add(cardPeminjam);
+        stats.add(cardDipinjam);
+        stats.add(cardTindakan);
+
+        JPanel tables = new JPanel(new GridLayout(1, 2, 14, 0));
+        tables.setOpaque(false);
+        tables.add(wrapCard("Peminjaman terbaru", newTable(modelPinjam, 3)));
+        tables.add(wrapCard("Buku perlu tindakan", newTable(modelTindak, 2)));
+
+        content.add(stats, BorderLayout.NORTH);
+        content.add(tables, BorderLayout.CENTER);
+        add(content, BorderLayout.CENTER);
+    }
+
+    /** Kartu putih dengan header abu-abu, seperti .card di HTML. */
+    private JPanel wrapCard(String heading, JTable table) {
+        JPanel card = new JPanel(new BorderLayout());
+        card.setBackground(Color.WHITE);
+        card.setBorder(new LineBorder(C_BORDER, 1));
+
+        JLabel h = new JLabel(heading);
+        h.setFont(new Font(FONT, Font.BOLD, 13));
+        h.setForeground(C_TEXT);
+        h.setOpaque(true);
+        h.setBackground(C_HEAD);
+        h.setBorder(new CompoundBorder(new MatteBorder(0, 0, 1, 0, C_BORDER),
+                new EmptyBorder(10, 14, 10, 14)));
+
+        JScrollPane sp = new JScrollPane(table);
+        sp.setBorder(null);
+        sp.getViewport().setBackground(Color.WHITE);
+
+        card.add(h, BorderLayout.NORTH);
+        card.add(sp, BorderLayout.CENTER);
+        return card;
+    }
+
+    private static DefaultTableModel newModel(String... cols) {
+        return new DefaultTableModel(cols, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+    }
+
+    private JTable newTable(DefaultTableModel model, int badgeCol) {
+        JTable t = new JTable(model);
+        t.setRowHeight(30);
+        t.setShowVerticalLines(false);
+        t.setShowHorizontalLines(true);
+        t.setGridColor(C_THEAD);
+        t.setIntercellSpacing(new Dimension(0, 1));
+        t.setFillsViewportHeight(true);
+        t.setFont(new Font(FONT, Font.PLAIN, 12));
+        t.setForeground(C_TEXT);
+        t.setSelectionBackground(C_SELECT);
+        t.setSelectionForeground(C_TEXT);
+        t.setFocusable(false);
+        t.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
+
+        // Header
+        JTableHeader th = t.getTableHeader();
+        th.setReorderingAllowed(false);
+        th.setPreferredSize(new Dimension(0, 30));
+        th.setDefaultRenderer((tbl, val, sel, foc, r, c) -> {
+            JLabel l = new JLabel(val == null ? "" : val.toString());
+            l.setOpaque(true);
+            l.setBackground(C_THEAD);
+            l.setForeground(new Color(0x495057));
+            l.setFont(new Font(FONT, Font.BOLD, 11));
+            l.setBorder(new CompoundBorder(new MatteBorder(0, 0, 1, 0, C_BORDER),
+                    new EmptyBorder(0, 10, 0, 10)));
+            return l;
+        });
+
+        // Sel biasa: beri padding kiri-kanan
+        DefaultTableCellRenderer plain = new DefaultTableCellRenderer();
+        plain.setBorder(new EmptyBorder(0, 10, 0, 10));
+        t.setDefaultRenderer(Object.class, plain);
+
+        // Kolom badge (status / kondisi)
+        t.getColumnModel().getColumn(badgeCol).setCellRenderer(new BadgeRenderer());
+        return t;
+    }
+
+    // =====================================================================
+    //  DATA
+    //  Sesuaikan nama tabel/kolom di bawah dengan skema database Anda.
+    // =====================================================================
+    private static final String SQL_JUDUL =
+            "SELECT COUNT(*), COALESCE(SUM(eksemplar),0) FROM buku";
+
+    private static final String SQL_PEMINJAM =
+            "SELECT COUNT(*) FROM peminjam";
+
+    private static final String SQL_DIPINJAM =
+            "SELECT COUNT(*) FROM detail_peminjaman d " +
+            "JOIN peminjaman p ON p.no_pinjam = d.no_pinjam " +
+            "WHERE p.status = 'Dipinjam'";
+
+    private static final String SQL_TERLAMBAT =
+            "SELECT COUNT(*) FROM peminjaman " +
+            "WHERE status = 'Dipinjam' AND jatuh_tempo < CURDATE()";
+
+    private static final String SQL_RUSAK =
+            "SELECT COUNT(*) FROM buku WHERE kondisi <> 'Baik'";
+
+    private static final String SQL_PINJAM_TERBARU =
+            "SELECT p.no_pinjam, m.nama, " +
+            "  GROUP_CONCAT(b.judul SEPARATOR ', ') AS buku, " +
+            "  CASE " +
+            "    WHEN p.status = 'Dikembalikan' THEN 'Dikembalikan' " +
+            "    WHEN p.jatuh_tempo < CURDATE() " +
+            "      THEN CONCAT('Terlambat ', DATEDIFF(CURDATE(), p.jatuh_tempo), ' hari') " +
+            "    ELSE 'Dipinjam' " +
+            "  END AS status_label " +
+            "FROM peminjaman p " +
+            "JOIN peminjam m ON m.id_peminjam = p.id_peminjam " +
+            "JOIN detail_peminjaman d ON d.no_pinjam = p.no_pinjam " +
+            "JOIN buku b ON b.kode = d.kode_buku " +
+            "GROUP BY p.no_pinjam, m.nama, p.status, p.jatuh_tempo, p.tgl_pinjam " +
+            "ORDER BY p.tgl_pinjam DESC, p.no_pinjam DESC LIMIT 6";
+
+    private static final String SQL_BUKU_TINDAKAN =
+            "SELECT judul, rak, kondisi FROM buku " +
+            "WHERE kondisi <> 'Baik' ORDER BY kondisi, judul LIMIT 10";
+
+    public void loadDashboard() {
+        try {
+            conn = koneksi.getConnection();
+
+            try (Statement st = conn.createStatement()) {
+                // Total judul + eksemplar
+                try (ResultSet rs = st.executeQuery(SQL_JUDUL)) {
+                    rs.next();
+                    cardJudul.setData(String.valueOf(rs.getInt(1)), rs.getInt(2) + " eksemplar");
+                }
+                // Peminjam
+                cardPeminjam.setData(String.valueOf(scalar(st, SQL_PEMINJAM)), "Siswa, guru & staf");
+                // Sedang dipinjam + terlambat
+                cardDipinjam.setData(String.valueOf(scalar(st, SQL_DIPINJAM)),
+                        scalar(st, SQL_TERLAMBAT) + " terlambat");
+                // Perlu tindakan
+                cardTindakan.setData(String.valueOf(scalar(st, SQL_RUSAK)), "Buku rusak / hilang");
+
+                // Tabel peminjaman terbaru
+                modelPinjam.setRowCount(0);
+                try (ResultSet rs = st.executeQuery(SQL_PINJAM_TERBARU)) {
+                    while (rs.next()) {
+                        modelPinjam.addRow(new Object[]{
+                            rs.getString("no_pinjam"),
+                            rs.getString("nama"),
+                            rs.getString("buku"),
+                            rs.getString("status_label")
+                        });
+                    }
+                }
+
+                // Tabel buku perlu tindakan
+                modelTindak.setRowCount(0);
+                try (ResultSet rs = st.executeQuery(SQL_BUKU_TINDAKAN)) {
+                    while (rs.next()) {
+                        modelTindak.addRow(new Object[]{
+                            rs.getString("judul"),
+                            rs.getString("rak"),
+                            rs.getString("kondisi")
+                        });
+                    }
+                }
+                if (modelTindak.getRowCount() == 0) {
+                    modelTindak.addRow(new Object[]{"Semua buku dalam kondisi baik", "", ""});
+                }
+            }
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Gagal load dashboard: " + e.getMessage());
+        }
+    }
+
+    private static int scalar(Statement st, String sql) throws SQLException {
+        try (ResultSet rs = st.executeQuery(sql)) {
+            return rs.next() ? rs.getInt(1) : 0;
+        }
+    }
+
+    // =====================================================================
+    //  Komponen kustom
+    // =====================================================================
+
+    /** Kartu statistik berwarna dengan sudut membulat. */
+    private static class StatCard extends JPanel {
+        private final Color color;
+        private final JLabel lblCaption = new JLabel();
+        private final JLabel lblValue   = new JLabel("0");
+        private final JLabel lblSub     = new JLabel(" ");
+
+        StatCard(Color color, String caption) {
+            this.color = color;
+            setOpaque(false);
+            setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+            setBorder(new EmptyBorder(12, 16, 12, 16));
+
+            lblCaption.setText(caption);
+            lblCaption.setFont(new Font(FONT, Font.PLAIN, 11));
+            lblValue.setFont(new Font(FONT, Font.BOLD, 26));
+            lblSub.setFont(new Font(FONT, Font.PLAIN, 11));
+            for (JLabel l : new JLabel[]{lblCaption, lblValue, lblSub}) {
+                l.setForeground(Color.WHITE);
+                l.setAlignmentX(LEFT_ALIGNMENT);
+                add(l);
+            }
+        }
+
+        void setData(String value, String sub) {
+            lblValue.setText(value);
+            lblSub.setText(sub);
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(color);
+            g2.fillRoundRect(0, 0, getWidth(), getHeight(), 20, 20);
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    /** Warna badge berdasarkan teks status/kondisi. */
+    private static Color[] badgeColors(String s) {
+        if (s == null) s = "";
+        if (s.startsWith("Terlambat") || s.equals("Rusak berat") || s.equals("Hilang"))
+            return new Color[]{new Color(0xFEE2E2), new Color(0x7F1D1D)};
+        if (s.equals("Dikembalikan") || s.equals("Baik"))
+            return new Color[]{new Color(0xD1FAE5), new Color(0x065F46)};
+        if (s.equals("Dipinjam"))
+            return new Color[]{new Color(0xFFEDD5), new Color(0x7C2D12)};
+        if (s.equals("Rusak ringan"))
+            return new Color[]{new Color(0xFEF3C7), new Color(0x78350F)};
+        return new Color[]{new Color(0xDBEAFE), new Color(0x1E3A8A)};
+    }
+
+    /** Label berbentuk pil (badge). */
+    private static class Pill extends JLabel {
+        private Color bg = Color.LIGHT_GRAY;
+
+        Pill() {
+            setOpaque(false);
+            setFont(new Font(FONT, Font.BOLD, 11));
+            setBorder(new EmptyBorder(2, 9, 2, 9));
+        }
+
+        void setBadge(String text) {
+            Color[] c = badgeColors(text);
+            bg = c[0];
+            setForeground(c[1]);
+            setText(text);
+        }
+
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(bg);
+            g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    /** Renderer kolom status/kondisi: menampilkan Pill berwarna. */
+    private static class BadgeRenderer extends JPanel implements TableCellRenderer {
+        private final Pill pill = new Pill();
+
+        BadgeRenderer() {
+            super(new FlowLayout(FlowLayout.LEFT, 10, 4));
+            setOpaque(true);
+            add(pill);
+        }
+
+        @Override
+        public Component getTableCellRendererComponent(JTable t, Object v, boolean sel,
+                boolean focus, int row, int col) {
+            String s = v == null ? "" : v.toString();
+            pill.setVisible(!s.isEmpty());
+            pill.setBadge(s);
+            setBackground(sel ? C_SELECT : Color.WHITE);
+            return this;
+        }
+    }
     /**
      * This method is called from within the constructor to initialize the form.
      * WARNING: Do NOT modify this code. The content of this method is always
@@ -456,156 +807,6 @@ public class Dashboard extends javax.swing.JPanel {
 
         add(layout, java.awt.BorderLayout.CENTER);
     }// </editor-fold>//GEN-END:initComponents
-    public void loadDashboard() {
-        try {
-            
-            conn = koneksi.getConnection();
-            // 1. Total Barang
-            ResultSet rs1 = conn.createStatement().executeQuery(
-                "SELECT COUNT(*) FROM Barang");
-            rs1.next();
-            jLabel6.setText(String.valueOf(rs1.getInt(1)));
-
-            // 2. Total Kategori
-            ResultSet rs2 = conn.createStatement().executeQuery(
-                "SELECT COUNT(*) FROM Kategori");
-            rs2.next();
-            jLabel11.setText(rs2.getInt(1) + "");
-            jLabel19.setText(rs2.getInt(1) + "");
-            jLabel26.setText(rs2.getInt(1) + "");
-
-            // 3. Transaksi Hari Ini
-            ResultSet rs3 = conn.createStatement().executeQuery(
-                "SELECT COUNT(*) FROM Penjualan " +
-                "WHERE DATE(Tanggal_Penjualan)");
-            rs3.next();
-            jLabel17.setText(String.valueOf(rs3.getInt(1)));
-
-            // 4. Omzet Hari Ini
-            ResultSet rs4 = conn.createStatement().executeQuery(
-                "SELECT COALESCE(SUM(Total),0) FROM Penjualan " +
-                "WHERE DATE(Tanggal_Penjualan)");
-            rs4.next();
-            double omzet = rs4.getDouble(1);
-            jLabel32.setText("Rp " + formatJuta(omzet) + "");
-
-            // 5. Stok Kritis
-            ResultSet rs5 = conn.createStatement().executeQuery(
-                "SELECT COUNT(*) FROM Barang " +
-                "WHERE Stok <= Stok_Minimum");
-            rs5.next();
-            jLabel29.setText(String.valueOf(rs5.getInt(1) + ""));
-            
-            ResultSet rs6 = conn.createStatement().executeQuery(
-                "SELECT No_Nota, Nama_Pembeli, Total FROM penjualan " +
-                "WHERE DATE(Tanggal_Penjualan)" +
-                "ORDER BY Tanggal_Penjualan DESC LIMIT 5");
-            
-            
-
-            DefaultTableModel modelPenjualan = (DefaultTableModel) jTable3.getModel();
-            modelPenjualan.setRowCount(0); // kosongkan dulu
-            while (rs6.next()) {
-                modelPenjualan.addRow(new Object[]{
-                    rs6.getString("No_Nota"),
-                    rs6.getString("Nama_Pembeli"),
-                    "Rp " + formatJuta(rs6.getDouble("Total")),
-                    "Lunas"
-                });
-            }
-
-            // Tabel Status Stok
-            ResultSet rs7 = conn.createStatement().executeQuery(
-                "SELECT Nama_Barang, Stok, Stok_Minimum, " +
-                "CASE " +
-                "  WHEN Stok <= Stok_Minimum THEN 'Kritis' " +
-                "  WHEN Stok <= Stok_Minimum * 2 THEN 'Menipis' " +
-                "  ELSE 'Aman' " +
-                "END AS Status " +
-                "FROM barang ORDER BY Stok ASC LIMIT 10");
-
-            DefaultTableModel modelStok = (DefaultTableModel) jTable2.getModel();
-            modelStok.setRowCount(0); // kosongkan dulu
-            while (rs7.next()) {
-                modelStok.addRow(new Object[]{
-                    rs7.getString("Nama_Barang"),
-                    rs7.getInt("Stok"),
-                    rs7.getString("Status")
-                });
-            }
-
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, "Gagal load dashboard: " + e.getMessage());
-        }
-    }
-    
-    private void buildResponsiveLayout() {
-    java.awt.Dimension zero = new java.awt.Dimension(0, 0);
-    java.awt.Dimension big = new java.awt.Dimension(Short.MAX_VALUE, Short.MAX_VALUE);
-
-    // Lepas batas ukuran tetap
-    setMinimumSize(zero);
-    setMaximumSize(big);
-    layout.setMinimumSize(zero);
-    layout.setMaximumSize(big);
-    mainContain.setMinimumSize(zero);
-    mainContain.setMaximumSize(big);
-    mainContain.setPreferredSize(null);
-
-    // Susun ulang
-    layout.removeAll();
-    layout.setLayout(new java.awt.BorderLayout());
-    layout.setBorder(javax.swing.BorderFactory.createEmptyBorder(15, 15, 15, 15));
-
-    mainContain.removeAll();
-    mainContain.setLayout(new java.awt.BorderLayout(0, 15));
-    mainContain.setBorder(javax.swing.BorderFactory.createEmptyBorder(10, 10, 10, 10));
-
-    // Baris atas: 4 kartu, lebar dibagi rata
-    javax.swing.JPanel cards = new javax.swing.JPanel(new java.awt.GridLayout(1, 4, 15, 0));
-    cards.setOpaque(false);
-    cards.setPreferredSize(new java.awt.Dimension(0, 100));
-    for (javax.swing.JPanel p : new javax.swing.JPanel[]{jPanel3, jPanel4, jPanel5, jPanel6}) {
-        p.setMinimumSize(zero);
-        p.setMaximumSize(big);
-        cards.add(p);
-    }
-
-    // Baris bawah: 2 tabel berdampingan
-    javax.swing.JPanel tables = new javax.swing.JPanel(new java.awt.GridLayout(1, 2, 15, 0));
-    tables.setOpaque(false);
-
-    javax.swing.JPanel left = new javax.swing.JPanel(new java.awt.BorderLayout(0, 5));
-    left.setOpaque(false);
-    left.add(jLabel16, java.awt.BorderLayout.NORTH);
-    left.add(jScrollPane3, java.awt.BorderLayout.CENTER);
-
-    javax.swing.JPanel right = new javax.swing.JPanel(new java.awt.BorderLayout(0, 5));
-    right.setOpaque(false);
-    right.add(jLabel18, java.awt.BorderLayout.NORTH);
-    right.add(jScrollPane2, java.awt.BorderLayout.CENTER);
-
-    tables.add(left);
-    tables.add(right);
-
-    jTable2.setFillsViewportHeight(true);
-    jTable3.setFillsViewportHeight(true);
-
-    mainContain.add(cards, java.awt.BorderLayout.NORTH);
-    mainContain.add(tables, java.awt.BorderLayout.CENTER);
-
-    layout.add(mainContain, java.awt.BorderLayout.CENTER);
-}
-
-// Format angka ke "4,7jt" / "850rb"
-    private String formatJuta(double angka) {
-        if (angka >= 1_000_000)
-            return String.format("%.1fjt", angka / 1_000_000).replace(".0jt", "jt");
-        else if (angka >= 1_000)
-            return String.format("%.0frb", angka / 1_000);
-        else
-            return String.valueOf((long) angka);
-    }
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
     private javax.swing.JPanel divNavbar;

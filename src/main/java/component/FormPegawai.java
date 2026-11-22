@@ -274,7 +274,7 @@ public class FormPegawai extends javax.swing.JPanel {
         parent.removeAll();
         javax.swing.JPanel grandParent = (javax.swing.JPanel) parent.getParent();
         grandParent.removeAll();
-        grandParent.add(new navbar.Pegawai());
+        grandParent.add(new navbar.DataPeminjam());
         grandParent.revalidate();
         grandParent.repaint();
     }//GEN-LAST:event_kembaliActionPerformed
