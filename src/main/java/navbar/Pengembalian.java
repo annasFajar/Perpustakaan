@@ -5,22 +5,23 @@
 package navbar;
 
 
+
 import com.github.lgooddatepicker.components.DatePicker;
 import com.github.lgooddatepicker.components.DatePickerSettings;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
 import java.awt.RenderingHints;
-import java.awt.Component;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -35,12 +36,10 @@ import java.util.function.Function;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.DefaultCellEditor;
-import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
-import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -59,41 +58,51 @@ import koneksi.koneksi;
  */
 public class Pengembalian extends javax.swing.JPanel {
 
+     /* ===================== SQL (sesuai db_perpustakaan.sql) ===================== */
+
+    private static final String SQL_DENDA_PER_HARI =
+        "SELECT nilai FROM pengaturan WHERE kunci = 'denda_per_hari'";
+
+    /** Semua peminjaman yang belum dikembalikan (+ judul bukunya digabung). */
     private static final String SQL_AKTIF =
-        "SELECT p.No_Pinjam, p.Tgl_Pinjam, p.Tgl_Jatuh_Tempo, pm.Nama, pm.Kelas, " +
-        "       GROUP_CONCAT(b.Judul SEPARATOR ', ') AS Buku " +
+        "SELECT p.no_pinjam, p.tgl_pinjam, p.jatuh_tempo, m.nama, m.kelas, " +
+        "       GROUP_CONCAT(b.judul ORDER BY b.judul SEPARATOR ', ') AS buku " +
         "FROM peminjaman p " +
-        "JOIN peminjam pm ON pm.ID_Peminjam = p.ID_Peminjam " +
-        "JOIN detail_peminjaman d ON d.No_Pinjam = p.No_Pinjam " +
-        "JOIN buku b ON b.Kode_Buku = d.Kode_Buku " +
-        "WHERE p.Status = 'Dipinjam' " +
-        "GROUP BY p.No_Pinjam, p.Tgl_Pinjam, p.Tgl_Jatuh_Tempo, pm.Nama, pm.Kelas " +
-        "ORDER BY p.Tgl_Jatuh_Tempo ASC";
+        "JOIN peminjam m ON m.id_peminjam = p.id_peminjam " +
+        "JOIN detail_peminjaman d ON d.no_pinjam = p.no_pinjam " +
+        "JOIN buku b ON b.kode = d.kode_buku " +
+        "WHERE p.status = 'Dipinjam' " +
+        "GROUP BY p.no_pinjam, p.tgl_pinjam, p.jatuh_tempo, m.nama, m.kelas " +
+        "ORDER BY p.jatuh_tempo ASC, p.no_pinjam ASC";
 
     private static final String SQL_BUKU_PINJAM =
-        "SELECT d.Kode_Buku, b.Judul FROM detail_peminjaman d " +
-        "JOIN buku b ON b.Kode_Buku = d.Kode_Buku WHERE d.No_Pinjam = ?";
+        "SELECT d.kode_buku, b.judul FROM detail_peminjaman d " +
+        "JOIN buku b ON b.kode = d.kode_buku " +
+        "WHERE d.no_pinjam = ? ORDER BY d.kode_buku";
 
     private static final String SQL_RIWAYAT =
-        "SELECT p.No_Pinjam, pm.Nama, p.Tgl_Kembali, p.Denda FROM peminjaman p " +
-        "JOIN peminjam pm ON pm.ID_Peminjam = p.ID_Peminjam " +
-        "WHERE p.Status = 'Dikembalikan' ORDER BY p.Tgl_Kembali DESC, p.No_Pinjam DESC";
+        "SELECT p.no_pinjam, m.nama, p.tgl_kembali, p.denda FROM peminjaman p " +
+        "JOIN peminjam m ON m.id_peminjam = p.id_peminjam " +
+        "WHERE p.status = 'Dikembalikan' " +
+        "ORDER BY p.tgl_kembali DESC, p.no_pinjam DESC";
 
     private static final String SQL_UPDATE_PINJAM =
-        "UPDATE peminjaman SET Status = 'Dikembalikan', Tgl_Kembali = ?, Denda = ? WHERE No_Pinjam = ?";
+        "UPDATE peminjaman SET status = 'Dikembalikan', tgl_kembali = ?, denda = ? " +
+        "WHERE no_pinjam = ? AND status = 'Dipinjam'";
+    private static final String SQL_UPDATE_DETAIL =
+        "UPDATE detail_peminjaman SET kondisi_kembali = ? WHERE no_pinjam = ? AND kode_buku = ?";
     private static final String SQL_BUKU_HILANG =
-        "UPDATE buku SET Eksemplar = GREATEST(Eksemplar - 1, 0) WHERE Kode_Buku = ?";
+        "UPDATE buku SET eksemplar = GREATEST(eksemplar - 1, 0) WHERE kode = ?";
     private static final String SQL_BUKU_KONDISI =
-        "UPDATE buku SET Kondisi = ? WHERE Kode_Buku = ?";
+        "UPDATE buku SET kondisi = ? WHERE kode = ?";
     private static final String SQL_LOG =
-        "INSERT INTO log_kondisi (Kode_Buku, Kondisi, Rak, Tanggal, Keterangan) " +
-        "SELECT Kode_Buku, ?, Rak, ?, ? FROM buku WHERE Kode_Buku = ?";
-    /* =============================================== */
+        "INSERT INTO log_kondisi (kode_buku, kondisi, rak, tgl, keterangan) " +
+        "SELECT kode, ?, rak, ?, ? FROM buku WHERE kode = ?";
 
-    private static final long DENDA_PER_HARI = 500;
+    /* ===================== Konstanta tampilan ===================== */
+
     private static final String[] KOND = {"Baik", "Rusak ringan", "Rusak berat", "Hilang"};
 
-    /* Warna dari CSS HTML */
     private static final Color BG_PAGE = new Color(0xEE, 0xF0, 0xF4);
     private static final Color BORDER  = new Color(0xDE, 0xE2, 0xE6);
     private static final Color BG_HEAD = new Color(0xF8, 0xF9, 0xFA);
@@ -116,15 +125,19 @@ public class Pengembalian extends javax.swing.JPanel {
         }
     }
 
+    /* ===================== State ===================== */
+
     private Connection conn;
     private final List<Pinjaman> aktif = new ArrayList<>();
     private Pinjaman terpilih;
     private boolean loading;
+    private long dendaPerHari = 500;   // dibaca dari tabel pengaturan
 
     private final JComboBox<Object> cmbTransaksi = new JComboBox<>();
     private final JTextField tfNama = roField(), tfKelas = roField(),
                              tfTglPinjam = roField(), tfJatuh = roField(),
                              tfTelat = roField(), tfDenda = roField();
+    private final JLabel lblDenda = new JLabel();
     private DatePicker dpKembali;
     private DefaultTableModel mdlBuku;
     private JTable tblBuku;
@@ -206,11 +219,6 @@ public class Pengembalian extends javax.swing.JPanel {
         // --- Pemilihan transaksi (selalu tampil) ---
         cmbTransaksi.setFont(F_BASE);
         cmbTransaksi.setPreferredSize(new Dimension(100, 28));
-        cmbTransaksi.setRenderer(new DefaultListCellRenderer() {
-            @Override public Component getListCellRendererComponent(JList<?> l, Object v, int i, boolean s, boolean f) {
-                return super.getListCellRendererComponent(l, v, i, s, f);
-            }
-        });
         cmbTransaksi.addActionListener(e -> { if (!loading) pilihTransaksi(); });
 
         // --- Tabel kondisi buku ---
@@ -241,6 +249,10 @@ public class Pengembalian extends javax.swing.JPanel {
         dpKembali.addDateChangeListener(e -> hitungDenda());
 
         // --- Panel form (tampil setelah transaksi dipilih) ---
+        lblDenda.setFont(new Font("Segoe UI", Font.BOLD, 11));
+        lblDenda.setForeground(TH_FG);
+        lblDenda.setText("Denda (Rp " + NF.format(dendaPerHari) + "/hari/buku)");
+
         JPanel form = new JPanel();
         form.setOpaque(false);
         form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
@@ -249,7 +261,7 @@ public class Pengembalian extends javax.swing.JPanel {
         form.add(row(field("Tgl pinjam", tfTglPinjam), field("Jatuh tempo", tfJatuh),
                      field("Tgl kembali aktual", dpKembali)));
         form.add(gap(8));
-        form.add(row(field("Hari terlambat", tfTelat), field("Denda (Rp 500/hari/buku)", tfDenda)));
+        form.add(row(field("Hari terlambat", tfTelat), field(lblDenda, tfDenda)));
         form.add(gap(8));
         JLabel lblKond = new JLabel("Kondisi buku saat dikembalikan");
         lblKond.setFont(new Font("Segoe UI", Font.BOLD, 11));
@@ -314,16 +326,23 @@ public class Pengembalian extends javax.swing.JPanel {
         try {
             conn = koneksi.getConnection();
 
+            // Tarif denda dari tabel pengaturan (default 500 bila tidak ada)
+            try (PreparedStatement ps = conn.prepareStatement(SQL_DENDA_PER_HARI);
+                 ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) dendaPerHari = Long.parseLong(rs.getString("nilai").trim());
+            } catch (NumberFormatException ignored) { /* pakai default */ }
+            lblDenda.setText("Denda (Rp " + NF.format(dendaPerHari) + "/hari/buku)");
+
             // Peminjaman aktif
             aktif.clear();
             try (PreparedStatement ps = conn.prepareStatement(SQL_AKTIF);
                  ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     aktif.add(new Pinjaman(
-                        rs.getString("No_Pinjam"),
-                        rs.getDate("Tgl_Pinjam").toLocalDate(),
-                        rs.getDate("Tgl_Jatuh_Tempo").toLocalDate(),
-                        rs.getString("Nama"), rs.getString("Kelas"), rs.getString("Buku")));
+                        rs.getString("no_pinjam"),
+                        rs.getDate("tgl_pinjam").toLocalDate(),
+                        rs.getDate("jatuh_tempo").toLocalDate(),
+                        rs.getString("nama"), rs.getString("kelas"), rs.getString("buku")));
                 }
             }
 
@@ -351,11 +370,11 @@ public class Pengembalian extends javax.swing.JPanel {
             try (PreparedStatement ps = conn.prepareStatement(SQL_RIWAYAT);
                  ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    java.sql.Date tk = rs.getDate("Tgl_Kembali");
+                    java.sql.Date tk = rs.getDate("tgl_kembali");
                     riwayat.add(new Object[]{
-                        rs.getString("No_Pinjam"), rs.getString("Nama"),
+                        rs.getString("no_pinjam"), rs.getString("nama"),
                         tk == null ? "-" : tk.toLocalDate().format(FMT),
-                        rp(rs.getLong("Denda"))});
+                        rp(rs.getLong("denda"))});
                 }
             }
             cardRiwayat.setRows(riwayat);
@@ -386,7 +405,7 @@ public class Pengembalian extends javax.swing.JPanel {
                 ps.setString(1, p.no());
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        mdlBuku.addRow(new Object[]{rs.getString("Kode_Buku"), rs.getString("Judul"), "Baik"});
+                        mdlBuku.addRow(new Object[]{rs.getString("kode_buku"), rs.getString("judul"), "Baik"});
                     }
                 }
             }
@@ -403,7 +422,7 @@ public class Pengembalian extends javax.swing.JPanel {
         if (terpilih == null || dpKembali == null || dpKembali.getDate() == null) return;
         long hari = hariTelat(terpilih.due(), dpKembali.getDate());
         tfTelat.setText(hari + " hari");
-        tfDenda.setText(rp(hari * DENDA_PER_HARI * mdlBuku.getRowCount()));
+        tfDenda.setText(rp(hari * dendaPerHari * mdlBuku.getRowCount()));
     }
 
     /* ===================== SIMPAN ===================== */
@@ -426,22 +445,34 @@ public class Pengembalian extends javax.swing.JPanel {
         }
 
         long hari = hariTelat(terpilih.due(), tk);
-        long denda = hari * DENDA_PER_HARI * mdlBuku.getRowCount();
+        long denda = hari * dendaPerHari * mdlBuku.getRowCount();
 
         try {
             conn = koneksi.getConnection();
             conn.setAutoCommit(false);
 
+            // 1. Tutup peminjaman (hanya jika masih berstatus Dipinjam)
             try (PreparedStatement ps = conn.prepareStatement(SQL_UPDATE_PINJAM)) {
                 ps.setDate(1, java.sql.Date.valueOf(tk));
                 ps.setLong(2, denda);
                 ps.setString(3, terpilih.no());
-                ps.executeUpdate();
+                if (ps.executeUpdate() == 0) {
+                    throw new java.sql.SQLException(
+                        "Transaksi " + terpilih.no() + " sudah dikembalikan atau tidak ditemukan.");
+                }
             }
 
+            // 2. Per buku: kondisi kembali, stok/kondisi buku, log kondisi
             for (int i = 0; i < mdlBuku.getRowCount(); i++) {
                 String kode = (String) mdlBuku.getValueAt(i, 0);
                 String kond = (String) mdlBuku.getValueAt(i, 2);
+
+                try (PreparedStatement ps = conn.prepareStatement(SQL_UPDATE_DETAIL)) {
+                    ps.setString(1, kond);
+                    ps.setString(2, terpilih.no());
+                    ps.setString(3, kode);
+                    ps.executeUpdate();
+                }
 
                 if ("Hilang".equals(kond)) {
                     try (PreparedStatement ps = conn.prepareStatement(SQL_BUKU_HILANG)) {
@@ -506,6 +537,10 @@ public class Pengembalian extends javax.swing.JPanel {
         JLabel l = new JLabel(label);
         l.setFont(new Font("Segoe UI", Font.BOLD, 11));
         l.setForeground(TH_FG);
+        return field(l, c);
+    }
+
+    private static JPanel field(JLabel l, JComponent c) {
         JPanel p = new JPanel(new BorderLayout(0, 3));
         p.setOpaque(false);
         p.add(l, BorderLayout.NORTH);

@@ -8,9 +8,11 @@ package navbar;
  *
  * @author ACER
  */
+
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -19,6 +21,7 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.print.PrinterException;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
@@ -44,14 +47,11 @@ import javax.swing.table.TableCellRenderer;
 import koneksi.koneksi;
 
 public class LaporanMapel extends javax.swing.JPanel {
-    /* ====== SESUAIKAN dengan nama tabel / kolom di database Anda ====== */
-    private static final String SQL_MAPEL =
-        "SELECT Mapel, Judul, Kelas, Eksemplar, Kondisi " +
-        "FROM buku ORDER BY Mapel ASC, Judul ASC";
-    /* ================================================================== */
+   private static final String SQL_MAPEL =
+        "SELECT mapel, judul, kelas, eksemplar, kondisi " +
+        "FROM v_laporan_mapel ORDER BY mapel ASC, judul ASC";
 
     /* Warna (diambil dari CSS HTML) */
-    private static final Color NAVY      = new Color(0x1A237E);
     private static final Color BG_PAGE   = new Color(0xEE, 0xF0, 0xF4);
     private static final Color BORDER    = new Color(0xDE, 0xE2, 0xE6);
     private static final Color BG_HEAD   = new Color(0xF8, 0xF9, 0xFA);
@@ -157,7 +157,7 @@ public class LaporanMapel extends javax.swing.JPanel {
         b.setContentAreaFilled(true);
         b.setBorderPainted(false);
         b.setFocusPainted(false);
-        b.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         b.setBorder(BorderFactory.createEmptyBorder(6, 14, 6, 14));
         return b;
     }
@@ -231,11 +231,11 @@ public class LaporanMapel extends javax.swing.JPanel {
                  ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     model.addRow(new Object[]{
-                        rs.getString("Mapel"),
-                        rs.getString("Judul"),
-                        rs.getString("Kelas"),
-                        rs.getInt("Eksemplar"),
-                        rs.getString("Kondisi")
+                        rs.getString("mapel"),
+                        rs.getString("judul"),
+                        rs.getString("kelas"),
+                        rs.getInt("eksemplar"),
+                        rs.getString("kondisi")
                     });
                 }
             }
@@ -269,7 +269,7 @@ public class LaporanMapel extends javax.swing.JPanel {
         }
 
         try (PrintWriter out = new PrintWriter(
-                new OutputStreamWriter(new java.io.FileOutputStream(f), StandardCharsets.UTF_8))) {
+                new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8))) {
             out.print('\uFEFF'); // BOM agar Excel membaca UTF-8
             int cols = model.getColumnCount();
             for (int c = 0; c < cols; c++) {
