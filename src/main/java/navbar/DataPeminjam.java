@@ -21,28 +21,22 @@ import javax.swing.table.*;
 import koneksi.koneksi;
 
 public class DataPeminjam extends javax.swing.JPanel {
-    Connection conn;
-    /**
-     * Creates new form 
-     */
-    // ====== SQL (ubah di sini bila nama tabel/kolom berbeda) ======
-    private static final String SQL_LIST_AKTIF =
-        "SELECT p.ID_Peminjam, p.NIS_NIP, p.Nama_Peminjam, p.Jenis, p.Kelas_Jabatan, p.Telepon, " +
-        "(SELECT COUNT(*) FROM peminjaman m JOIN detail_peminjaman d ON d.No_Pinjam = m.No_Pinjam " +
-        "  WHERE m.ID_Peminjam = p.ID_Peminjam AND m.Status = 'Dipinjam') AS aktif " +
-        "FROM peminjam p ORDER BY p.ID_Peminjam ASC";
+     // ====== SQL (sesuai db_perpustakaan.sql) ======
+    // "Sedang pinjam" = jumlah buku pada transaksi berstatus 'Dipinjam' milik peminjam tsb.
     private static final String SQL_LIST =
-        "SELECT ID_Peminjam, NIS_NIP, Nama_Peminjam, Jenis, Kelas_Jabatan, Telepon, 0 AS aktif " +
-        "FROM peminjam ORDER BY ID_Peminjam ASC";
+        "SELECT p.id_peminjam, p.nis, p.nama, p.jenis, p.kelas, p.telp, " +
+        "  (SELECT COUNT(*) FROM detail_peminjaman d " +
+        "     JOIN peminjaman m ON m.no_pinjam = d.no_pinjam " +
+        "    WHERE m.id_peminjam = p.id_peminjam AND m.status = 'Dipinjam') AS aktif " +
+        "FROM peminjam p ORDER BY p.id_peminjam ASC";
     private static final String SQL_GET =
-        "SELECT * FROM peminjam WHERE ID_Peminjam = ?";
+        "SELECT id_peminjam, nis, nama, jenis, kelas, telp, tgl_daftar FROM peminjam WHERE id_peminjam = ?";
     private static final String SQL_LAST_ID =
-        "SELECT ID_Peminjam FROM peminjam ORDER BY LENGTH(ID_Peminjam) DESC, ID_Peminjam DESC LIMIT 1";
+        "SELECT id_peminjam FROM peminjam ORDER BY LENGTH(id_peminjam) DESC, id_peminjam DESC LIMIT 1";
     private static final String SQL_INSERT =
-        "INSERT INTO peminjam (ID_Peminjam, NIS_NIP, Nama_Peminjam, Jenis, Kelas_Jabatan, Telepon, Tgl_Daftar) " +
-        "VALUES (?,?,?,?,?,?,?)";
+        "INSERT INTO peminjam (id_peminjam, nis, nama, jenis, kelas, telp, tgl_daftar) VALUES (?,?,?,?,?,?,?)";
     private static final String SQL_UPDATE =
-        "UPDATE peminjam SET NIS_NIP=?, Nama_Peminjam=?, Jenis=?, Kelas_Jabatan=?, Telepon=? WHERE ID_Peminjam=?";
+        "UPDATE peminjam SET nis=?, nama=?, jenis=?, kelas=?, telp=? WHERE id_peminjam=?";
     private static final String PREFIX = "PMJ-";
 
     // ====== Warna (sama dengan HTML) ======
@@ -61,7 +55,7 @@ public class DataPeminjam extends javax.swing.JPanel {
 
     private static final int COL_AKSI = 7;
 
-    
+    private Connection conn;
     private String editId = null;
 
     private JTextField txtId, txtNis, txtNama, txtKelas, txtTelp, txtTgl, txtCari;
@@ -285,13 +279,8 @@ public class DataPeminjam extends javax.swing.JPanel {
         try {
             conn = koneksi.getConnection();
             model.setRowCount(0);
-            try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(SQL_LIST_AKTIF)) {
+            try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(SQL_LIST)) {
                 fillTable(rs);
-            } catch (SQLException ex) {          // tabel peminjaman belum ada -> tampilkan 0
-                model.setRowCount(0);
-                try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(SQL_LIST)) {
-                    fillTable(rs);
-                }
             }
             lblCount.setText(model.getRowCount() + " data");
         } catch (Exception e) {
@@ -329,13 +318,13 @@ public class DataPeminjam extends javax.swing.JPanel {
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) return;
                     editId = id;
-                    txtId.setText(rs.getString("ID_Peminjam"));
-                    txtNis.setText(rs.getString("NIS_NIP"));
-                    txtNama.setText(rs.getString("Nama_Peminjam"));
-                    cmbJenis.setSelectedItem(rs.getString("Jenis"));
-                    txtKelas.setText(rs.getString("Kelas_Jabatan"));
-                    txtTelp.setText(rs.getString("Telepon"));
-                    txtTgl.setText(String.valueOf(rs.getDate("Tgl_Daftar")));
+                    txtId.setText(rs.getString("id_peminjam"));
+                    txtNis.setText(rs.getString("nis"));
+                    txtNama.setText(rs.getString("nama"));
+                    cmbJenis.setSelectedItem(rs.getString("jenis"));
+                    txtKelas.setText(rs.getString("kelas"));
+                    txtTelp.setText(rs.getString("telp"));
+                    txtTgl.setText(String.valueOf(rs.getDate("tgl_daftar")));
                 }
             }
             lblFormTitle.setText("Ubah peminjam: " + id);
@@ -361,14 +350,14 @@ public class DataPeminjam extends javax.swing.JPanel {
             if (editId != null) {
                 try (PreparedStatement ps = conn.prepareStatement(SQL_UPDATE)) {
                     ps.setString(1, nis);  ps.setString(2, nama); ps.setString(3, jenis);
-                    ps.setString(4, kelas); ps.setString(5, telp); ps.setString(6, editId);
+                    ps.setString(4, kelas); ps.setString(5, telp.isEmpty() ? null : telp); ps.setString(6, editId);
                     ps.executeUpdate();
                 }
             } else {
                 try (PreparedStatement ps = conn.prepareStatement(SQL_INSERT)) {
                     ps.setString(1, txtId.getText());
                     ps.setString(2, nis);  ps.setString(3, nama); ps.setString(4, jenis);
-                    ps.setString(5, kelas); ps.setString(6, telp);
+                    ps.setString(5, kelas); ps.setString(6, telp.isEmpty() ? null : telp);
                     ps.setDate(7, java.sql.Date.valueOf(LocalDate.parse(txtTgl.getText())));
                     ps.executeUpdate();
                 }
@@ -376,6 +365,9 @@ public class DataPeminjam extends javax.swing.JPanel {
             JOptionPane.showMessageDialog(this, "Data tersimpan");
             resetForm();
             loadPeminjam();
+        } catch (SQLIntegrityConstraintViolationException e) {
+            JOptionPane.showMessageDialog(this, "NIS / NIP \"" + nis + "\" sudah terdaftar pada peminjam lain.");
+            txtNis.requestFocusInWindow();
         } catch (Exception e) {
             JOptionPane.showMessageDialog(this, "Gagal menyimpan: " + e.getMessage());
         }

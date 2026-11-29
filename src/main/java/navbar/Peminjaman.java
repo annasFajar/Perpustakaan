@@ -28,46 +28,36 @@ public class Peminjaman extends javax.swing.JPanel {
     
     
 // ====== Aturan & konstanta ======
-    private static final int    MAKS_BUKU   = 3;
-    private static final int    LAMA_PINJAM = 7;                 // hari
-    private static final String ID_PETUGAS  = "PGW001";          // TODO: ganti dengan ID pegawai yang login
-    private static final String NAMA_PETUGAS = "Administrator";
+    // maks_buku & masa_pinjam dibaca dari tabel `pengaturan` (nilai di bawah hanya cadangan).
+    private int    maksBuku    = 3;
+    private int    lamaPinjam  = 7;                 // hari
+    private static final int ID_PETUGAS = 1;         // TODO: ganti dengan id_petugas yang login
+    private String namaPetugas = "Administrator";    // dibaca dari tabel petugas
     private static final DateTimeFormatter DMY = DateTimeFormatter.ofPattern("dd-MM-yyyy");
 
-    // ====== SQL ======
+    // ====== SQL (sesuai db_perpustakaan.sql) ======
+    private static final String SQL_PENGATURAN = "SELECT kunci, nilai FROM pengaturan";
+    private static final String SQL_PETUGAS    = "SELECT nama FROM petugas WHERE id_petugas = ?";
     private static final String SQL_PEMINJAM =
-        "SELECT ID_Peminjam, NIS_NIP, Nama_Peminjam, Kelas_Jabatan FROM peminjam ORDER BY Nama_Peminjam";
+        "SELECT id_peminjam, nis, nama, kelas FROM peminjam ORDER BY nama";
+    // v_buku_stok = eksemplar - jumlah yang sedang dipinjam
     private static final String SQL_BUKU_TERSEDIA =
-        "SELECT * FROM (" +
-        "  SELECT b.Kode_Buku, b.Judul, " +
-        "    b.Jumlah_Eksemplar - (SELECT COUNT(*) FROM detail_peminjaman d " +
-        "       JOIN peminjaman m ON m.No_Pinjam = d.No_Pinjam " +
-        "       WHERE d.Kode_Buku = b.Kode_Buku AND m.Status = 'Dipinjam') AS tersedia " +
-        "  FROM buku b WHERE b.Kondisi IN ('Baik','Rusak ringan')" +
-        ") x WHERE x.tersedia > 0 ORDER BY x.Kode_Buku";
+        "SELECT kode, judul, tersedia FROM v_buku_stok " +
+        "WHERE kondisi IN ('Baik','Rusak ringan') AND tersedia > 0 ORDER BY kode";
     private static final String SQL_TERSEDIA_SATU =
-        "SELECT b.Jumlah_Eksemplar - (SELECT COUNT(*) FROM detail_peminjaman d " +
-        "     JOIN peminjaman m ON m.No_Pinjam = d.No_Pinjam " +
-        "     WHERE d.Kode_Buku = b.Kode_Buku AND m.Status = 'Dipinjam') " +
-        "FROM buku b WHERE b.Kode_Buku = ? AND b.Kondisi IN ('Baik','Rusak ringan')";
+        "SELECT tersedia FROM v_buku_stok WHERE kode = ? AND kondisi IN ('Baik','Rusak ringan')";
     private static final String SQL_AKTIF =
-        "SELECT m.No_Pinjam, p.Nama_Peminjam, GROUP_CONCAT(b.Judul SEPARATOR ', ') AS buku, " +
-        "  m.Jatuh_Tempo, DATEDIFF(CURDATE(), m.Jatuh_Tempo) AS telat " +
-        "FROM peminjaman m " +
-        "JOIN peminjam p ON p.ID_Peminjam = m.ID_Peminjam " +
-        "JOIN detail_peminjaman d ON d.No_Pinjam = m.No_Pinjam " +
-        "JOIN buku b ON b.Kode_Buku = d.Kode_Buku " +
-        "WHERE m.Status = 'Dipinjam' " +
-        "GROUP BY m.No_Pinjam, p.Nama_Peminjam, m.Jatuh_Tempo ORDER BY m.No_Pinjam";
+        "SELECT no_pinjam, nama_peminjam, buku, jatuh_tempo, hari_terlambat " +
+        "FROM v_peminjaman WHERE status = 'Dipinjam' ORDER BY no_pinjam";
     private static final String SQL_COUNT_NO =
-        "SELECT COUNT(*) FROM peminjaman WHERE No_Pinjam LIKE ?";
+        "SELECT COUNT(*) FROM peminjaman WHERE no_pinjam LIKE ?";
     private static final String SQL_TERLAMBAT =
-        "SELECT COUNT(*) FROM peminjaman WHERE ID_Peminjam = ? AND Status = 'Dipinjam' AND Jatuh_Tempo < CURDATE()";
+        "SELECT COUNT(*) FROM peminjaman WHERE id_peminjam = ? AND status = 'Dipinjam' AND jatuh_tempo < CURDATE()";
     private static final String SQL_INSERT_HEAD =
-        "INSERT INTO peminjaman (No_Pinjam, Tgl_Pinjam, Jatuh_Tempo, ID_Peminjam, ID_Pegawai, Status) " +
+        "INSERT INTO peminjaman (no_pinjam, tgl_pinjam, jatuh_tempo, id_peminjam, id_petugas, status) " +
         "VALUES (?,?,?,?,?,'Dipinjam')";
     private static final String SQL_INSERT_DETAIL =
-        "INSERT INTO detail_peminjaman (No_Pinjam, Kode_Buku) VALUES (?,?)";
+        "INSERT INTO detail_peminjaman (no_pinjam, kode_buku) VALUES (?,?)";
 
     // ====== Warna (sama dengan HTML) ======
     private static final Color NAVY     = new Color(0x1A237E);
@@ -110,15 +100,34 @@ public class Peminjaman extends javax.swing.JPanel {
     private JScrollPane scrollMain;
 
     public Peminjaman() {
+        try { conn = koneksi.getConnection(); }
+        catch (Exception e) { JOptionPane.showMessageDialog(this, "Gagal koneksi: " + e.getMessage()); }
+        loadPengaturan();
+
         setPreferredSize(new Dimension(780, 540));
         setMinimumSize(new Dimension(780, 540));
         setLayout(new BorderLayout());
         add(buildNavbar(), BorderLayout.PAGE_START);
         add(buildContent(), BorderLayout.CENTER);
-
-        try { conn = koneksi.getConnection(); }
-        catch (Exception e) { JOptionPane.showMessageDialog(this, "Gagal koneksi: " + e.getMessage()); }
         refreshSemua();
+    }
+
+    /** Baca masa_pinjam, maks_buku (tabel pengaturan) dan nama petugas. */
+    private void loadPengaturan() {
+        if (conn == null) return;
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(SQL_PENGATURAN)) {
+            while (rs.next()) {
+                String k = rs.getString(1), v = rs.getString(2);
+                try {
+                    if ("masa_pinjam".equals(k)) lamaPinjam = Integer.parseInt(v.trim());
+                    else if ("maks_buku".equals(k)) maksBuku = Integer.parseInt(v.trim());
+                } catch (NumberFormatException ignore) { }
+            }
+        } catch (Exception ignore) { }
+        try (PreparedStatement ps = conn.prepareStatement(SQL_PETUGAS)) {
+            ps.setInt(1, ID_PETUGAS);
+            try (ResultSet rs = ps.executeQuery()) { if (rs.next()) namaPetugas = rs.getString(1); }
+        } catch (Exception ignore) { }
     }
 
     // =========================================================
@@ -178,7 +187,7 @@ public class Peminjaman extends javax.swing.JPanel {
         txtPetugas = input(true);
         txtNama    = input(true);
         txtKelas   = input(true);
-        txtPetugas.setText(NAMA_PETUGAS);
+        txtPetugas.setText(namaPetugas);
 
         // Peminjam: combo editable (ketik NIS/NIP atau nama, atau pilih dari daftar)
         cmbPeminjam = new JComboBox<>();
@@ -213,7 +222,7 @@ public class Peminjaman extends javax.swing.JPanel {
         cartModel = new DefaultTableModel(new Object[]{"Kode", "Judul", ""}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
-        cartTable = new EmptyTable(cartModel, "Belum ada buku (maks. " + MAKS_BUKU + ")");
+        cartTable = new EmptyTable(cartModel, "Belum ada buku (maks. " + maksBuku + ")");
         styleTable(cartTable, new int[]{80, 260, 70});
         cartTable.getColumnModel().getColumn(2).setCellRenderer(new PillRenderer(v -> new Color[]{NO, Color.WHITE}));
         cartTable.getColumnModel().getColumn(2).setMinWidth(70);
@@ -255,7 +264,7 @@ public class Peminjaman extends javax.swing.JPanel {
         addRow.add(btnTambah);
 
         JPanel grid1 = grid(2, field("No. pinjam (otomatis)", txtNo), field("Tgl pinjam", txtTgl));
-        JPanel grid2 = grid(2, field("Batas kembali (+" + LAMA_PINJAM + " hari)", txtBatas), field("Petugas", txtPetugas));
+        JPanel grid2 = grid(2, field("Batas kembali (+" + lamaPinjam + " hari)", txtBatas), field("Petugas", txtPetugas));
         JPanel pRow  = field("Peminjam (ketik NIS/NIP atau nama)", cmbPeminjam);
         JPanel grid3 = grid(2, field("Nama (terisi otomatis)", txtNama), field("Kelas / Jabatan", txtKelas));
         JPanel bRow  = field("Tambah buku (hanya yang tersedia & layak pinjam)", cmbBuku);
@@ -312,7 +321,7 @@ public class Peminjaman extends javax.swing.JPanel {
         LocalDate t = LocalDate.now();
         txtNo.setText(nextNoPinjam(t));
         txtTgl.setText(t.format(DMY));
-        LocalDate due = t.plusDays(LAMA_PINJAM);
+        LocalDate due = t.plusDays(lamaPinjam);
         txtBatas.setText(due.format(DMY));
         lblKembali.setText("Kembali: " + due.format(DMY));
     }
@@ -372,10 +381,10 @@ public class Peminjaman extends javax.swing.JPanel {
         aktifModel.setRowCount(0);
         try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(SQL_AKTIF)) {
             while (rs.next()) {
-                int telat = Math.max(0, rs.getInt("telat"));
+                int telat = Math.max(0, rs.getInt("hari_terlambat"));
                 aktifModel.addRow(new Object[]{
                     rs.getString(1), rs.getString(2), rs.getString("buku"),
-                    rs.getDate("Jatuh_Tempo").toLocalDate().format(DMY),
+                    rs.getDate("jatuh_tempo").toLocalDate().format(DMY),
                     telat > 0 ? "Terlambat " + telat + " hari" : "Dipinjam"});
             }
         } catch (Exception e) {
@@ -414,8 +423,8 @@ public class Peminjaman extends javax.swing.JPanel {
     private void tambahBuku() {
         BookItem b = (BookItem) cmbBuku.getSelectedItem();
         if (b == null) { JOptionPane.showMessageDialog(this, "Tidak ada buku tersedia"); return; }
-        if (keranjang.size() >= MAKS_BUKU) {
-            JOptionPane.showMessageDialog(this, "Maksimal " + MAKS_BUKU + " buku per transaksi");
+        if (keranjang.size() >= maksBuku) {
+            JOptionPane.showMessageDialog(this, "Maksimal " + maksBuku + " buku per transaksi");
             return;
         }
         keranjang.add(new String[]{b.kode, b.judul});
@@ -457,9 +466,9 @@ public class Peminjaman extends javax.swing.JPanel {
             try (PreparedStatement ps = conn.prepareStatement(SQL_INSERT_HEAD)) {
                 ps.setString(1, no);
                 ps.setDate(2, java.sql.Date.valueOf(t));
-                ps.setDate(3, java.sql.Date.valueOf(t.plusDays(LAMA_PINJAM)));
+                ps.setDate(3, java.sql.Date.valueOf(t.plusDays(lamaPinjam)));
                 ps.setString(4, selP[0]);
-                ps.setString(5, ID_PETUGAS);
+                ps.setInt(5, ID_PETUGAS);
                 ps.executeUpdate();
             }
             try (PreparedStatement ps = conn.prepareStatement(SQL_INSERT_DETAIL)) {
@@ -666,13 +675,6 @@ public class Peminjaman extends javax.swing.JPanel {
             super.paintComponent(g);
         }
     }
-
-    /**
-     * This method is called from within the constructor to initialize the form.
-     * WARNING: Do NOT modify this code. The content of this method is always
-     * regenerated by the Form Editor.
-     */
-    @SuppressWarnings("unchecked")
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
 
