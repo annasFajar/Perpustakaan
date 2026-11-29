@@ -28,12 +28,15 @@ import javax.swing.table.DefaultTableModel;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableRowSorter;
 import koneksi.koneksi;
+
+
 /**
  *
  * @author ACER
  */
 
 public class NavMasterBuku extends javax.swing.JPanel {
+
     // ===== Warna (diambil dari CSS HTML) =====
     private static final Color NAVY      = new Color(0x1a237e);
     private static final Color NAVBAR    = new Color(11, 11, 101);
@@ -47,25 +50,13 @@ public class NavMasterBuku extends javax.swing.JPanel {
     private static final Color GREEN     = new Color(0x2e7d32);
     private static final Color GRAY      = new Color(0x546e7a);
 
-    private static final String[] KATEGORI = {"Fiksi", "Non-Fiksi", "Sains & Teknologi",
-        "Matematika", "Bahasa", "Sosial & Ekonomi", "Agama", "Referensi"};
-    private static final String[] MAPEL = {"Umum", "Matematika", "Fisika", "Kimia",
-        "Bahasa Indonesia", "Ekonomi", "Pemrograman", "Sejarah", "Agama"};
     private static final String[] KELAS = {"Semua", "X", "XI", "XII"};
     private static final String[] KONDISI = {"Baik", "Rusak ringan", "Rusak berat", "Hilang"};
-
-    /**
-     * Ekspresi kolom "Tersedia". Default = jumlah eksemplar.
-     * Ganti dengan subquery tabel peminjaman milik Anda, contoh:
-     * "b.eks - (SELECT COUNT(*) FROM detail_peminjaman d JOIN peminjaman p ON p.no = d.no_pinjam "
-     * + "WHERE d.kode_buku = b.kode AND p.status = 'Dipinjam')"
-     */
-    private static final String TERSEDIA_SQL = "b.eks";
 
     // ===== Komponen =====
     private JTextField txtKode, txtJudul, txtPengarang, txtTahun, txtEks, txtMasuk, txtRak;
     private JComboBox<String> cbKategori, cbMapel, cbKelas, cbPenerbit, cbKondisi;
-    private JLabel lblFormTitle, lblCount, lblSimpanText;
+    private JLabel lblFormTitle, lblCount;
     private JButton btnSimpan, btnReset;
     private JTextField cariBuku;
     private JTable tblBuku;
@@ -73,10 +64,14 @@ public class NavMasterBuku extends javax.swing.JPanel {
     private TableRowSorter<DefaultTableModel> sorter;
 
     private final List<String> kodePenerbit = new ArrayList<>();
+    private final List<Integer> idKategori = new ArrayList<>();
+    private final List<Integer> idMapel = new ArrayList<>();
     private String editKode = null; // null = mode tambah
 
     public NavMasterBuku() {
         initUI();
+        loadKategori();
+        loadMapel();
         loadPenerbit();
         resetForm();
         loadBuku();
@@ -144,8 +139,8 @@ public class NavMasterBuku extends javax.swing.JPanel {
         txtJudul = new JTextField();
         txtPengarang = new JTextField();
         txtTahun = new JTextField();
-        cbKategori = new JComboBox<>(KATEGORI);
-        cbMapel = new JComboBox<>(MAPEL);
+        cbKategori = new JComboBox<>();
+        cbMapel = new JComboBox<>();
         cbKelas = new JComboBox<>(KELAS);
         cbPenerbit = new JComboBox<>();
         txtEks = new JTextField();
@@ -440,16 +435,52 @@ public class NavMasterBuku extends javax.swing.JPanel {
         lblCount.setText(tblBuku.getRowCount() + " data");
     }
 
-    /** Isi combo penerbit dari tabel penerbit (kolom: kode, nama). */
+    /** Isi combo kategori dari tabel kategori (id_kategori, nama). */
+    public final void loadKategori() {
+        try {
+            Connection conn = koneksi.getConnection();
+            idKategori.clear();
+            cbKategori.removeAllItems();
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT id_kategori, nama FROM kategori ORDER BY id_kategori")) {
+                while (rs.next()) {
+                    idKategori.add(rs.getInt("id_kategori"));
+                    cbKategori.addItem(rs.getString("nama"));
+                }
+            }
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Gagal load kategori: " + e.getMessage());
+        }
+    }
+
+    /** Isi combo mata pelajaran dari tabel mapel (id_mapel, nama). */
+    public final void loadMapel() {
+        try {
+            Connection conn = koneksi.getConnection();
+            idMapel.clear();
+            cbMapel.removeAllItems();
+            try (Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT id_mapel, nama FROM mapel ORDER BY id_mapel")) {
+                while (rs.next()) {
+                    idMapel.add(rs.getInt("id_mapel"));
+                    cbMapel.addItem(rs.getString("nama"));
+                }
+            }
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Gagal load mapel: " + e.getMessage());
+        }
+    }
+
+    /** Isi combo penerbit dari tabel penerbit (kode_penerbit, nama). */
     public final void loadPenerbit() {
         try {
             Connection conn = koneksi.getConnection();
             kodePenerbit.clear();
             cbPenerbit.removeAllItems();
             try (Statement st = conn.createStatement();
-                 ResultSet rs = st.executeQuery("SELECT kode, nama FROM penerbit ORDER BY kode")) {
+                 ResultSet rs = st.executeQuery("SELECT kode_penerbit, nama FROM penerbit ORDER BY kode_penerbit")) {
                 while (rs.next()) {
-                    kodePenerbit.add(rs.getString("kode"));
+                    kodePenerbit.add(rs.getString("kode_penerbit"));
                     cbPenerbit.addItem(rs.getString("nama"));
                 }
             }
@@ -462,9 +493,12 @@ public class NavMasterBuku extends javax.swing.JPanel {
     public final void loadBuku() {
         try {
             Connection conn = koneksi.getConnection();
-            String sql = "SELECT b.kode, b.judul, b.kategori, p.nama AS penerbit, b.eks, "
-                    + TERSEDIA_SQL + " AS tersedia, b.kondisi "
-                    + "FROM buku b LEFT JOIN penerbit p ON b.penerbit = p.kode "
+            String sql = "SELECT b.kode, b.judul, k.nama AS kategori, p.nama AS penerbit, "
+                    + "b.eksemplar, s.tersedia, b.kondisi "
+                    + "FROM buku b "
+                    + "JOIN kategori k ON k.id_kategori = b.id_kategori "
+                    + "JOIN penerbit p ON p.kode_penerbit = b.kode_penerbit "
+                    + "JOIN v_buku_stok s ON s.kode = b.kode "
                     + "ORDER BY b.kode ASC";
             model.setRowCount(0);
             try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
@@ -473,8 +507,8 @@ public class NavMasterBuku extends javax.swing.JPanel {
                         rs.getString("kode"),
                         rs.getString("judul"),
                         rs.getString("kategori"),
-                        rs.getString("penerbit") == null ? "-" : rs.getString("penerbit"),
-                        rs.getInt("eks"),
+                        rs.getString("penerbit"),
+                        rs.getInt("eksemplar"),
                         rs.getInt("tersedia"),
                         rs.getString("kondisi"),
                         "Edit"
@@ -513,8 +547,8 @@ public class NavMasterBuku extends javax.swing.JPanel {
         txtEks.setText("1");
         txtMasuk.setText(String.valueOf(java.time.Year.now().getValue()));
         txtRak.setText("");
-        cbKategori.setSelectedIndex(0);
-        cbMapel.setSelectedIndex(0);
+        if (cbKategori.getItemCount() > 0) cbKategori.setSelectedIndex(0);
+        if (cbMapel.getItemCount() > 0) cbMapel.setSelectedIndex(0);
         cbKelas.setSelectedIndex(0);
         cbKondisi.setSelectedIndex(0);
         if (cbPenerbit.getItemCount() > 0) cbPenerbit.setSelectedIndex(0);
@@ -535,14 +569,16 @@ public class NavMasterBuku extends javax.swing.JPanel {
                     txtKode.setText(kode);
                     txtJudul.setText(rs.getString("judul"));
                     txtPengarang.setText(rs.getString("pengarang"));
-                    txtTahun.setText(String.valueOf(rs.getInt("tahun")));
-                    cbKategori.setSelectedItem(rs.getString("kategori"));
-                    cbMapel.setSelectedItem(rs.getString("mapel"));
+                    txtTahun.setText(String.valueOf(rs.getInt("tahun_terbit")));
+                    int ik = idKategori.indexOf(rs.getInt("id_kategori"));
+                    if (ik >= 0) cbKategori.setSelectedIndex(ik);
+                    int im = idMapel.indexOf(rs.getInt("id_mapel"));
+                    if (im >= 0) cbMapel.setSelectedIndex(im);
                     cbKelas.setSelectedItem(rs.getString("kelas"));
-                    int idx = kodePenerbit.indexOf(rs.getString("penerbit"));
+                    int idx = kodePenerbit.indexOf(rs.getString("kode_penerbit"));
                     if (idx >= 0) cbPenerbit.setSelectedIndex(idx);
-                    txtEks.setText(String.valueOf(rs.getInt("eks")));
-                    txtMasuk.setText(String.valueOf(rs.getInt("masuk")));
+                    txtEks.setText(String.valueOf(rs.getInt("eksemplar")));
+                    txtMasuk.setText(String.valueOf(rs.getInt("tahun_masuk")));
                     txtRak.setText(rs.getString("rak"));
                     cbKondisi.setSelectedItem(rs.getString("kondisi"));
                 }
@@ -578,28 +614,52 @@ public class NavMasterBuku extends javax.swing.JPanel {
                     "Validasi", JOptionPane.WARNING_MESSAGE);
             return;
         }
-        if (cbPenerbit.getSelectedIndex() < 0) {
-            JOptionPane.showMessageDialog(this, "Pilih penerbit terlebih dahulu.", "Validasi", JOptionPane.WARNING_MESSAGE);
+        if (eks < 0) {
+            JOptionPane.showMessageDialog(this, "Jumlah eksemplar tidak boleh negatif.", "Validasi", JOptionPane.WARNING_MESSAGE);
             return;
         }
+        if (cbKategori.getSelectedIndex() < 0 || cbMapel.getSelectedIndex() < 0 || cbPenerbit.getSelectedIndex() < 0) {
+            JOptionPane.showMessageDialog(this, "Pilih kategori, mata pelajaran, dan penerbit terlebih dahulu.",
+                    "Validasi", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        int kat = idKategori.get(cbKategori.getSelectedIndex());
+        int map = idMapel.get(cbMapel.getSelectedIndex());
         String pen = kodePenerbit.get(cbPenerbit.getSelectedIndex());
 
         try {
             Connection conn = koneksi.getConnection();
+            // Saat ubah: eksemplar tidak boleh kurang dari yang sedang dipinjam
+            if (editKode != null) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "SELECT dipinjam FROM v_buku_stok WHERE kode = ?")) {
+                    ps.setString(1, editKode);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next() && eks < rs.getInt("dipinjam")) {
+                            JOptionPane.showMessageDialog(this,
+                                    "Eksemplar tidak boleh kurang dari jumlah yang sedang dipinjam ("
+                                    + rs.getInt("dipinjam") + ").", "Validasi", JOptionPane.WARNING_MESSAGE);
+                            return;
+                        }
+                    }
+                }
+            }
+
             String sql;
             if (editKode == null) {
-                sql = "INSERT INTO buku (judul, pengarang, tahun, kategori, mapel, kelas, penerbit, eks, masuk, rak, kondisi, kode) "
+                sql = "INSERT INTO buku (judul, pengarang, tahun_terbit, id_kategori, id_mapel, kelas, "
+                    + "kode_penerbit, eksemplar, tahun_masuk, rak, kondisi, kode) "
                     + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)";
             } else {
-                sql = "UPDATE buku SET judul=?, pengarang=?, tahun=?, kategori=?, mapel=?, kelas=?, penerbit=?, "
-                    + "eks=?, masuk=?, rak=?, kondisi=? WHERE kode=?";
+                sql = "UPDATE buku SET judul=?, pengarang=?, tahun_terbit=?, id_kategori=?, id_mapel=?, kelas=?, "
+                    + "kode_penerbit=?, eksemplar=?, tahun_masuk=?, rak=?, kondisi=? WHERE kode=?";
             }
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setString(1, txtJudul.getText().trim());
                 ps.setString(2, txtPengarang.getText().trim());
                 ps.setInt(3, tahun);
-                ps.setString(4, (String) cbKategori.getSelectedItem());
-                ps.setString(5, (String) cbMapel.getSelectedItem());
+                ps.setInt(4, kat);
+                ps.setInt(5, map);
                 ps.setString(6, (String) cbKelas.getSelectedItem());
                 ps.setString(7, pen);
                 ps.setInt(8, eks);
@@ -616,6 +676,7 @@ public class NavMasterBuku extends javax.swing.JPanel {
             JOptionPane.showMessageDialog(this, "Gagal menyimpan: " + e.getMessage());
         }
     }
+
     
 
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
