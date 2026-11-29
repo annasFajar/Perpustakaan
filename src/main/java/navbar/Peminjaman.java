@@ -4,444 +4,666 @@
  */
 package navbar;
 
+import java.awt.*;
+import java.awt.event.*;
 import java.sql.*;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Map;
-import javax.swing.table.DefaultTableModel;
+import java.util.List;
+import java.util.function.Function;
+import javax.swing.*;
+import javax.swing.border.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.table.*;
 import koneksi.koneksi;
-import net.sf.jasperreports.engine.*;
-import net.sf.jasperreports.view.JasperViewer;
 /**
  *
  * @author ACER
  */
 public class Peminjaman extends javax.swing.JPanel {
 
-    Connection conn;
-    String idBarangDipilih = "";
-    ArrayList<Object[]> keranjang = new ArrayList<>();
     
     
     
-    /**
-     * Creates new form Penjualan
-     */
-    String keteranganFinal = "";
-    
+// ====== Aturan & konstanta ======
+    private static final int    MAKS_BUKU   = 3;
+    private static final int    LAMA_PINJAM = 7;                 // hari
+    private static final String ID_PETUGAS  = "PGW001";          // TODO: ganti dengan ID pegawai yang login
+    private static final String NAMA_PETUGAS = "Administrator";
+    private static final DateTimeFormatter DMY = DateTimeFormatter.ofPattern("dd-MM-yyyy");
+
+    // ====== SQL ======
+    private static final String SQL_PEMINJAM =
+        "SELECT ID_Peminjam, NIS_NIP, Nama_Peminjam, Kelas_Jabatan FROM peminjam ORDER BY Nama_Peminjam";
+    private static final String SQL_BUKU_TERSEDIA =
+        "SELECT * FROM (" +
+        "  SELECT b.Kode_Buku, b.Judul, " +
+        "    b.Jumlah_Eksemplar - (SELECT COUNT(*) FROM detail_peminjaman d " +
+        "       JOIN peminjaman m ON m.No_Pinjam = d.No_Pinjam " +
+        "       WHERE d.Kode_Buku = b.Kode_Buku AND m.Status = 'Dipinjam') AS tersedia " +
+        "  FROM buku b WHERE b.Kondisi IN ('Baik','Rusak ringan')" +
+        ") x WHERE x.tersedia > 0 ORDER BY x.Kode_Buku";
+    private static final String SQL_TERSEDIA_SATU =
+        "SELECT b.Jumlah_Eksemplar - (SELECT COUNT(*) FROM detail_peminjaman d " +
+        "     JOIN peminjaman m ON m.No_Pinjam = d.No_Pinjam " +
+        "     WHERE d.Kode_Buku = b.Kode_Buku AND m.Status = 'Dipinjam') " +
+        "FROM buku b WHERE b.Kode_Buku = ? AND b.Kondisi IN ('Baik','Rusak ringan')";
+    private static final String SQL_AKTIF =
+        "SELECT m.No_Pinjam, p.Nama_Peminjam, GROUP_CONCAT(b.Judul SEPARATOR ', ') AS buku, " +
+        "  m.Jatuh_Tempo, DATEDIFF(CURDATE(), m.Jatuh_Tempo) AS telat " +
+        "FROM peminjaman m " +
+        "JOIN peminjam p ON p.ID_Peminjam = m.ID_Peminjam " +
+        "JOIN detail_peminjaman d ON d.No_Pinjam = m.No_Pinjam " +
+        "JOIN buku b ON b.Kode_Buku = d.Kode_Buku " +
+        "WHERE m.Status = 'Dipinjam' " +
+        "GROUP BY m.No_Pinjam, p.Nama_Peminjam, m.Jatuh_Tempo ORDER BY m.No_Pinjam";
+    private static final String SQL_COUNT_NO =
+        "SELECT COUNT(*) FROM peminjaman WHERE No_Pinjam LIKE ?";
+    private static final String SQL_TERLAMBAT =
+        "SELECT COUNT(*) FROM peminjaman WHERE ID_Peminjam = ? AND Status = 'Dipinjam' AND Jatuh_Tempo < CURDATE()";
+    private static final String SQL_INSERT_HEAD =
+        "INSERT INTO peminjaman (No_Pinjam, Tgl_Pinjam, Jatuh_Tempo, ID_Peminjam, ID_Pegawai, Status) " +
+        "VALUES (?,?,?,?,?,'Dipinjam')";
+    private static final String SQL_INSERT_DETAIL =
+        "INSERT INTO detail_peminjaman (No_Pinjam, Kode_Buku) VALUES (?,?)";
+
+    // ====== Warna (sama dengan HTML) ======
+    private static final Color NAVY     = new Color(0x1A237E);
+    private static final Color BG       = new Color(0xEEF0F4);
+    private static final Color BORDER   = new Color(0xDEE2E6);
+    private static final Color HEAD_BG  = new Color(0xF8F9FA);
+    private static final Color TH_BG    = new Color(0xF1F3F5);
+    private static final Color TEXT     = new Color(0x212529);
+    private static final Color MUTED    = new Color(0x495057);
+    private static final Color INPUT_BD = new Color(0xADB5BD);
+    private static final Color OK       = new Color(0x2E7D32);
+    private static final Color WARN     = new Color(0xE65100);
+    private static final Color NO       = new Color(0xC62828);
+    private static final Color GRAY     = new Color(0x546E7A);
+    private static final Font  F        = new Font("Segoe UI", Font.PLAIN, 12);
+    private static final Font  FB       = new Font("Segoe UI", Font.BOLD, 12);
+
+    // ====== State ======
+    private Connection conn;
+    private final List<String[]> daftarPeminjam = new ArrayList<>();   // {id, nis, nama, kelas}
+    private final List<String[]> keranjang = new ArrayList<>();        // {kode, judul}
+    private String[] selP = null;
+    private boolean adjusting = false;
+
+    private static class BookItem {
+        final String kode, judul; final int tersedia;
+        BookItem(String k, String j, int t) { kode = k; judul = j; tersedia = t; }
+        @Override public String toString() { return kode + " \u2013 " + judul + " (tersedia " + tersedia + ")"; }
+    }
+    private final List<BookItem> bukuOk = new ArrayList<>();
+
+    // ====== Komponen ======
+    private JTextField txtNo, txtTgl, txtBatas, txtPetugas, txtNama, txtKelas, txtPeminjamEditor;
+    private JComboBox<String> cmbPeminjam;
+    private JComboBox<BookItem> cmbBuku;
+    private JPanel hintWarn;
+    private JLabel lblJumlah, lblKembali, lblAktif;
+    private DefaultTableModel cartModel, aktifModel;
+    private JTable cartTable, aktifTable;
+    private JScrollPane scrollMain;
+
     public Peminjaman() {
-        initComponents();
-        conn = koneksi.getConnection();
-        autoNoPO(); // mengisi jTextField1 (ID_Pembelian), jTextField2 (No_PO), dan jTextField3 (tanggal)
-        jTextField2.setEditable(false);
-        jTextField1.setEditable(false);
-        jTextField3.setEditable(false); // tanggal
-        jTextField5.setEditable(false); // nama barang
-        jTextField6.setEditable(false); // harga beli
-        setupTable();
-        loadSupplier();
-        
-        jTextField8.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            public void insertUpdate(javax.swing.event.DocumentEvent e)  { keteranganFinal = jTextField8.getText().trim(); }
-            public void removeUpdate(javax.swing.event.DocumentEvent e)  { keteranganFinal = jTextField8.getText().trim(); }
-            public void changedUpdate(javax.swing.event.DocumentEvent e) { keteranganFinal = jTextField8.getText().trim(); }
-    });
+        setPreferredSize(new Dimension(780, 540));
+        setMinimumSize(new Dimension(780, 540));
+        setLayout(new BorderLayout());
+        add(buildNavbar(), BorderLayout.PAGE_START);
+        add(buildContent(), BorderLayout.CENTER);
+
+        try { conn = koneksi.getConnection(); }
+        catch (Exception e) { JOptionPane.showMessageDialog(this, "Gagal koneksi: " + e.getMessage()); }
+        refreshSemua();
     }
-    
-    private void setupTable() {
-        jTable1.setModel(new DefaultTableModel(
-            new Object[][]{},
-            new String[]{"Nama Barang", "Qty", "Harga Beli", "Subtotal"}
-        ) {
-            Class[] types = {String.class, Integer.class, String.class, String.class};
-            public Class getColumnClass(int i) { return types[i]; }
-            public boolean isCellEditable(int r, int c) { return false; }
+
+    // =========================================================
+    //  NAVBAR
+    // =========================================================
+    private JPanel buildNavbar() {
+        JPanel nav = new JPanel(new FlowLayout(FlowLayout.LEFT, 14, 0));
+        nav.setBackground(NAVY);
+        nav.setPreferredSize(new Dimension(780, 50));
+        JLabel title = new JLabel("Peminjaman");
+        title.setFont(new Font("Segoe UI", Font.BOLD, 18));
+        title.setForeground(Color.WHITE);
+        title.setBorder(new EmptyBorder(11, 0, 0, 0));
+        nav.add(title);
+        for (String s : new String[]{">", "Transaksi", ">", "Peminjaman"}) {
+            JLabel l = new JLabel(s);
+            l.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+            l.setForeground(new Color(255, 255, 255, 180));
+            l.setBorder(new EmptyBorder(16, 0, 0, 0));
+            nav.add(l);
+        }
+        return nav;
+    }
+
+    // =========================================================
+    //  KONTEN
+    // =========================================================
+    private JComponent buildContent() {
+        JPanel stack = new JPanel();
+        stack.setLayout(new BoxLayout(stack, BoxLayout.Y_AXIS));
+        stack.setBackground(BG);
+        stack.setBorder(new EmptyBorder(16, 16, 16, 16));
+        JComponent form = buildFormCard(), aktif = buildAktifCard();
+        form.setAlignmentX(LEFT_ALIGNMENT);
+        aktif.setAlignmentX(LEFT_ALIGNMENT);
+        stack.add(form);
+        stack.add(Box.createVerticalStrut(14));
+        stack.add(aktif);
+
+        JPanel wrap = new JPanel(new BorderLayout());
+        wrap.setBackground(BG);
+        wrap.add(stack, BorderLayout.NORTH);
+
+        scrollMain = new JScrollPane(wrap, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scrollMain.setBorder(null);
+        scrollMain.getViewport().setBackground(BG);
+        scrollMain.getVerticalScrollBar().setUnitIncrement(16);
+        return scrollMain;
+    }
+
+    // ---------- Kartu: Form peminjaman ----------
+    private JComponent buildFormCard() {
+        txtNo      = input(true);
+        txtTgl     = input(true);
+        txtBatas   = input(true);
+        txtPetugas = input(true);
+        txtNama    = input(true);
+        txtKelas   = input(true);
+        txtPetugas.setText(NAMA_PETUGAS);
+
+        // Peminjam: combo editable (ketik NIS/NIP atau nama, atau pilih dari daftar)
+        cmbPeminjam = new JComboBox<>();
+        cmbPeminjam.setEditable(true);
+        cmbPeminjam.setFont(F);
+        cmbPeminjam.setBackground(Color.WHITE);
+        txtPeminjamEditor = (JTextField) cmbPeminjam.getEditor().getEditorComponent();
+        txtPeminjamEditor.putClientProperty("JTextField.placeholderText", "Pilih dari daftar peminjam");
+        txtPeminjamEditor.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent e)  { cocokkanPeminjam(); }
+            public void removeUpdate(DocumentEvent e)  { cocokkanPeminjam(); }
+            public void changedUpdate(DocumentEvent e) { cocokkanPeminjam(); }
         });
+
+        cmbBuku = new JComboBox<>();
+        cmbBuku.setFont(F);
+        cmbBuku.setBackground(Color.WHITE);
+
+        hintWarn = new JPanel(new BorderLayout());
+        hintWarn.setBackground(new Color(0xFFF3CD));
+        hintWarn.setBorder(new CompoundBorder(new MatteBorder(0, 3, 0, 0, WARN), new EmptyBorder(8, 10, 8, 10)));
+        JLabel hw = new JLabel("Peminjam ini punya buku terlambat. Selesaikan pengembalian dulu.");
+        hw.setFont(F);
+        hw.setForeground(new Color(0x7C2D12));
+        hintWarn.add(hw);
+        hintWarn.setVisible(false);
+
+        RoundButton btnTambah = new RoundButton("+ Tambah buku", WARN);
+        btnTambah.addActionListener(e -> tambahBuku());
+
+        // tabel keranjang
+        cartModel = new DefaultTableModel(new Object[]{"Kode", "Judul", ""}, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+        cartTable = new EmptyTable(cartModel, "Belum ada buku (maks. " + MAKS_BUKU + ")");
+        styleTable(cartTable, new int[]{80, 260, 70});
+        cartTable.getColumnModel().getColumn(2).setCellRenderer(new PillRenderer(v -> new Color[]{NO, Color.WHITE}));
+        cartTable.getColumnModel().getColumn(2).setMinWidth(70);
+        cartTable.getColumnModel().getColumn(2).setMaxWidth(70);
+        cartTable.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) {
+                int r = cartTable.rowAtPoint(e.getPoint()), c = cartTable.columnAtPoint(e.getPoint());
+                if (r >= 0 && c == 2) { keranjang.remove(r); renderKeranjang(); }
+            }
+        });
+        handCursor(cartTable, 2);
+        JScrollPane spCart = new JScrollPane(cartTable);
+        spCart.setBorder(new LineBorder(BORDER));
+        spCart.getViewport().setBackground(Color.WHITE);
+        spCart.setPreferredSize(new Dimension(0, 128));
+
+        lblJumlah  = new JLabel("0 buku");
+        lblKembali = new JLabel("Kembali: -");
+        for (JLabel l : new JLabel[]{lblJumlah, lblKembali}) { l.setFont(FB); l.setForeground(TEXT); }
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 18, 8));
+        foot.setBackground(HEAD_BG);
+        foot.setBorder(new MatteBorder(0, 1, 1, 1, BORDER));
+        foot.add(lblJumlah);
+        foot.add(lblKembali);
+
+        RoundButton btnBatal = new RoundButton("Batal", GRAY);
+        btnBatal.addActionListener(e -> resetForm());
+        RoundButton btnSimpan = new RoundButton("Simpan peminjaman", OK);
+        btnSimpan.addActionListener(e -> simpan());
+        JPanel acts = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 10));
+        acts.setOpaque(false);
+        acts.setBorder(new MatteBorder(1, 0, 0, 0, new Color(0xE9ECEF)));
+        acts.add(btnBatal);
+        acts.add(btnSimpan);
+
+        JPanel addRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        addRow.setOpaque(false);
+        addRow.setBorder(new EmptyBorder(0, 0, 10, 0));
+        addRow.add(btnTambah);
+
+        JPanel grid1 = grid(2, field("No. pinjam (otomatis)", txtNo), field("Tgl pinjam", txtTgl));
+        JPanel grid2 = grid(2, field("Batas kembali (+" + LAMA_PINJAM + " hari)", txtBatas), field("Petugas", txtPetugas));
+        JPanel pRow  = field("Peminjam (ketik NIS/NIP atau nama)", cmbPeminjam);
+        JPanel grid3 = grid(2, field("Nama (terisi otomatis)", txtNama), field("Kelas / Jabatan", txtKelas));
+        JPanel bRow  = field("Tambah buku (hanya yang tersedia & layak pinjam)", cmbBuku);
+
+        JPanel hintWrap = new JPanel(new BorderLayout());
+        hintWrap.setOpaque(false);
+        hintWrap.setBorder(new EmptyBorder(0, 0, 10, 0));
+        hintWrap.add(hintWarn);
+
+        JPanel body = new JPanel();
+        body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
+        body.setBackground(Color.WHITE);
+        body.setBorder(new EmptyBorder(14, 14, 0, 14));
+        for (JComponent c : new JComponent[]{grid1, grid2, pRow, grid3, hintWrap, bRow, addRow, spCart, foot, acts}) {
+            c.setAlignmentX(LEFT_ALIGNMENT);
+            body.add(c);
+        }
+        return card(new JLabel("Form peminjaman"), null, body);
     }
-    
-    private void loadSupplier() {
-        try {
-            jComboBox1.removeAllItems();
-            jComboBox1.addItem("-- Pilih Supplier --");
-            ResultSet rs = conn.createStatement().executeQuery(
-                "SELECT ID_Supplier, Nama_Supplier FROM supplier ORDER BY Nama_Supplier");
+
+    // ---------- Kartu: Peminjaman aktif ----------
+    private JComponent buildAktifCard() {
+        lblAktif = new JLabel("0 transaksi");
+        JPanel badge = pillPanel(lblAktif, new Color(0xFFEDD5), new Color(0x7C2D12));
+
+        aktifModel = new DefaultTableModel(
+                new Object[]{"No. pinjam", "Peminjam", "Buku", "Jatuh tempo", "Status"}, 0) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+        };
+        aktifTable = new EmptyTable(aktifModel, "Tidak ada peminjaman aktif");
+        styleTable(aktifTable, new int[]{110, 100, 170, 80, 120});
+        aktifTable.getColumnModel().getColumn(4).setCellRenderer(new PillRenderer(v ->
+            v.startsWith("Terlambat") ? new Color[]{new Color(0xFEE2E2), new Color(0x7F1D1D)}
+                                      : new Color[]{new Color(0xFFEDD5), new Color(0x7C2D12)}));
+        JScrollPane sp = new JScrollPane(aktifTable);
+        sp.setBorder(null);
+        sp.getViewport().setBackground(Color.WHITE);
+        sp.setPreferredSize(new Dimension(0, 190));
+        return card(new JLabel("Peminjaman aktif"), badge, sp);
+    }
+
+    // =========================================================
+    //  LOGIKA
+    // =========================================================
+    private void refreshSemua() {
+        refreshHeader();
+        loadPeminjamList();
+        loadBuku();
+        loadAktif();
+        renderKeranjang();
+    }
+
+    private void refreshHeader() {
+        LocalDate t = LocalDate.now();
+        txtNo.setText(nextNoPinjam(t));
+        txtTgl.setText(t.format(DMY));
+        LocalDate due = t.plusDays(LAMA_PINJAM);
+        txtBatas.setText(due.format(DMY));
+        lblKembali.setText("Kembali: " + due.format(DMY));
+    }
+
+    /** NP-yyyyMMdd + urutan 2 digit (sama dengan nextNo() di HTML). */
+    private String nextNoPinjam(LocalDate t) {
+        String prefix = "NP-" + t.format(DateTimeFormatter.ofPattern("yyyyMMdd"));
+        try (PreparedStatement ps = conn.prepareStatement(SQL_COUNT_NO)) {
+            ps.setString(1, prefix + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return String.format("%s%02d", prefix, rs.getInt(1) + 1);
+            }
+        } catch (Exception e) {
+            return prefix + "01";
+        }
+    }
+
+    private void loadPeminjamList() {
+        daftarPeminjam.clear();
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(SQL_PEMINJAM)) {
+            while (rs.next())
+                daftarPeminjam.add(new String[]{rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)});
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Gagal load peminjam: " + e.getMessage());
+        }
+        adjusting = true;
+        cmbPeminjam.removeAllItems();
+        for (String[] p : daftarPeminjam) cmbPeminjam.addItem(labelPeminjam(p));
+        txtPeminjamEditor.setText("");
+        adjusting = false;
+        setPeminjam(null);
+    }
+
+    private static String labelPeminjam(String[] p) { return p[1] + " \u2013 " + p[2]; }
+
+    private void loadBuku() {
+        bukuOk.clear();
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(SQL_BUKU_TERSEDIA)) {
+            while (rs.next()) bukuOk.add(new BookItem(rs.getString(1), rs.getString(2), rs.getInt(3)));
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Gagal load buku: " + e.getMessage());
+        }
+        isiComboBuku();
+    }
+
+    /** Hanya buku yang belum ada di keranjang (seperti filter !cartP.includes di HTML). */
+    private void isiComboBuku() {
+        cmbBuku.removeAllItems();
+        for (BookItem b : bukuOk) {
+            boolean sudah = keranjang.stream().anyMatch(k -> k[0].equals(b.kode));
+            if (!sudah) cmbBuku.addItem(b);
+        }
+    }
+
+    private void loadAktif() {
+        aktifModel.setRowCount(0);
+        try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(SQL_AKTIF)) {
             while (rs.next()) {
-                jComboBox1.addItem(rs.getString("ID_Supplier") + " | " + rs.getString("Nama_Supplier"));
+                int telat = Math.max(0, rs.getInt("telat"));
+                aktifModel.addRow(new Object[]{
+                    rs.getString(1), rs.getString(2), rs.getString("buku"),
+                    rs.getDate("Jatuh_Tempo").toLocalDate().format(DMY),
+                    telat > 0 ? "Terlambat " + telat + " hari" : "Dipinjam"});
             }
         } catch (Exception e) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Gagal load supplier: " + e.getMessage());
+            JOptionPane.showMessageDialog(this, "Gagal load peminjaman aktif: " + e.getMessage());
         }
-    }
-    
-
-    // Auto-generate No. PO dan ID Pembelian
-    private void autoNoPO() {
-        try {
-            String tanggal = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
- 
-            // Auto ID_Pembelian
-            ResultSet rsId = conn.createStatement().executeQuery(
-                "SELECT COUNT(*) FROM pembelian");
-            rsId.next();
-            String idPembelian = String.format("PMB%03d", rsId.getInt(1) + 1);
-            jTextField1.setText(idPembelian);
- 
-            // Auto No_PO
-            ResultSet rsPO = conn.createStatement().executeQuery(
-                "SELECT No_PO FROM pembelian WHERE No_PO LIKE 'PO-" + tanggal + "%' " +
-                "ORDER BY No_PO DESC LIMIT 1");
-            int urut = 1;
-            if (rsPO.next()) {
-                String last = rsPO.getString("No_PO");
-                urut = Integer.parseInt(last.substring(last.length() - 3)) + 1;
-            }
-            jTextField2.setText(String.format("PO-%s%03d", tanggal, urut));
- 
-            // Tanggal
-            jTextField3.setText(LocalDate.now().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
- 
-        } catch (Exception e) {
-            jTextField1.setText("PMB001");
-            jTextField2.setText("PO-001");
-        }
-    }
-    
-    private void pilihBarang(String[] data) {
-        idBarangDipilih = data[0];
-        jTextField5.setText(data[2]);         // Nama_Barang
-        jTextField6.setText(data[3]);         // Harga_Beli
+        lblAktif.setText(aktifModel.getRowCount() + " transaksi");
     }
 
-    // Cari barang (semua barang, tidak perlu cek stok > 0 karena ini pembelian)
-    private void cariBarang() {
-        String keyword = jTextField4.getText().trim();
-        if (keyword.isEmpty()) return;
-        try {
-            PreparedStatement ps = conn.prepareStatement(
-                "SELECT ID_Barang, Kode_Barang, Nama_Barang, Harga_Beli " +
-                "FROM barang " +
-                "WHERE Kode_Barang LIKE ? OR Nama_Barang LIKE ?");
-            ps.setString(1, "%" + keyword + "%");
-            ps.setString(2, "%" + keyword + "%");
-            ResultSet rs = ps.executeQuery();
- 
-            java.util.List<String[]> hasil = new java.util.ArrayList<>();
-            while (rs.next()) {
-                hasil.add(new String[]{
-                    rs.getString("ID_Barang"),
-                    rs.getString("Kode_Barang"),
-                    rs.getString("Nama_Barang"),
-                    String.valueOf(rs.getDouble("Harga_Beli"))
-                });
-            }
- 
-            if (hasil.isEmpty()) {
-                jTextField5.setText("Tidak ditemukan");
-                jTextField6.setText("0");
-                idBarangDipilih = "";
-                return;
-            }
- 
-            if (hasil.size() == 1) {
-                pilihBarang(hasil.get(0));
-            } else {
-                String[] opsi = new String[hasil.size()];
-                for (int i = 0; i < hasil.size(); i++) {
-                    opsi[i] = hasil.get(i)[1] + " - " + hasil.get(i)[2] +
-                               " (Rp " + String.format("%,.0f", Double.parseDouble(hasil.get(i)[3])) + ")";
-                }
-                String pilihan = (String) javax.swing.JOptionPane.showInputDialog(
-                    this, "Pilih barang:", "Hasil Pencarian",
-                    javax.swing.JOptionPane.PLAIN_MESSAGE, null, opsi, opsi[0]);
-                if (pilihan != null) {
-                    int idx = java.util.Arrays.asList(opsi).indexOf(pilihan);
-                    pilihBarang(hasil.get(idx));
-                }
-            }
-        } catch (Exception e) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Error cari barang: " + e.getMessage());
+    // ----- Peminjam -----
+    private void cocokkanPeminjam() {
+        if (adjusting) return;
+        String q = txtPeminjamEditor.getText().trim();
+        String[] hit = null;
+        if (!q.isEmpty()) {
+            for (String[] p : daftarPeminjam)
+                if (labelPeminjam(p).equals(q) || p[1].equals(q)) { hit = p; break; }
         }
+        setPeminjam(hit);
     }
 
-    // Tambah ke keranjang
-    // PERUBAHAN: kalau barang yang sama sudah ada di keranjang, qty digabung
-    // dan subtotal dihitung ulang, bukan menambah baris baru.
-    private void tambahKeKeranjang() {
-        if (idBarangDipilih.isEmpty()) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Pilih barang terlebih dahulu!");
+    private void setPeminjam(String[] p) {
+        selP = p;
+        txtNama.setText(p == null ? "" : p[2]);
+        txtKelas.setText(p == null ? "" : p[3]);
+        hintWarn.setVisible(p != null && punyaTerlambat(p[0]));
+    }
+
+    private boolean punyaTerlambat(String idPeminjam) {
+        try (PreparedStatement ps = conn.prepareStatement(SQL_TERLAMBAT)) {
+            ps.setString(1, idPeminjam);
+            try (ResultSet rs = ps.executeQuery()) { rs.next(); return rs.getInt(1) > 0; }
+        } catch (Exception e) { return false; }
+    }
+
+    // ----- Keranjang -----
+    private void tambahBuku() {
+        BookItem b = (BookItem) cmbBuku.getSelectedItem();
+        if (b == null) { JOptionPane.showMessageDialog(this, "Tidak ada buku tersedia"); return; }
+        if (keranjang.size() >= MAKS_BUKU) {
+            JOptionPane.showMessageDialog(this, "Maksimal " + MAKS_BUKU + " buku per transaksi");
             return;
         }
-        try {
-            String namaBarang = jTextField5.getText();
-            double hargaBeli  = Double.parseDouble(jTextField6.getText());
-            int qtyCnt        = Integer.parseInt(jTextField7.getText().trim());
- 
-            if (qtyCnt <= 0) {
-                javax.swing.JOptionPane.showMessageDialog(this, "Qty harus lebih dari 0!");
-                return;
-            }
- 
-            // Cek apakah barang sudah ada di keranjang -> gabung qty
-            int existingIndex = -1;
-            for (int i = 0; i < keranjang.size(); i++) {
-                if (keranjang.get(i)[0].equals(idBarangDipilih)) {
-                    existingIndex = i;
-                    break;
-                }
-            }
- 
-            DefaultTableModel model = (DefaultTableModel) jTable1.getModel();
- 
-            if (existingIndex >= 0) {
-                Object[] item = keranjang.get(existingIndex);
-                int qtyBaru = (int) item[3] + qtyCnt;
-                double subBaru = hargaBeli * qtyBaru;
-                item[3] = qtyBaru;
-                item[4] = subBaru;
- 
-                model.setValueAt(qtyBaru, existingIndex, 1);
-                model.setValueAt("Rp " + String.format("%,.0f", subBaru), existingIndex, 3);
-            } else {
-                double sub = hargaBeli * qtyCnt;
-                // item: [idBarang, namaBarang, hargaBeli, qty, subtotal]
-                keranjang.add(new Object[]{idBarangDipilih, namaBarang, hargaBeli, qtyCnt, sub});
- 
-                model.addRow(new Object[]{
-                    namaBarang,
-                    qtyCnt,
-                    "Rp " + String.format("%,.0f", hargaBeli),
-                    "Rp " + String.format("%,.0f", sub)
-                });
-            }
- 
-            updateTotal();
-            resetInputBarang();
- 
-        } catch (NumberFormatException e) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Qty harus berupa angka!");
-        } catch (Exception e) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Error: " + e.getMessage());
-        }
+        keranjang.add(new String[]{b.kode, b.judul});
+        renderKeranjang();
     }
 
-    private double hitungTotal() {
-        double total = 0;
-        for (Object[] item : keranjang) total += (double) item[4];
-        return total;
+    private void renderKeranjang() {
+        cartModel.setRowCount(0);
+        for (String[] k : keranjang) cartModel.addRow(new Object[]{k[0], k[1], "Hapus"});
+        lblJumlah.setText(keranjang.size() + " buku");
+        isiComboBuku();
     }
 
-    private void updateTotal() {
-        labelTotal.setText("Rp " + String.format("%,.0f", hitungTotal()));
-        hitungKembalian();
-    }
-    
-        // BARU: parsing input bayar dengan aman.
-    // inputBayar defaultnya berisi teks "-" (lihat initComponents),
-    // jadi perlu ditangani supaya tidak melempar NumberFormatException
-    // saat user belum mengetik apa pun di field ini.
-    private double parseBayar() {
-        String teks = inputBayar.getText().trim();
-        if (teks.isEmpty() || teks.equals("-")) {
-            return 0;
-        }
-        // Buang "Rp", titik, dan spasi kalau user sempat mengetik format rupiah
-        teks = teks.replace("Rp", "").replace(".", "").replace(",", "").trim();
-        if (teks.isEmpty()) {
-            return 0;
-        }
-        try {
-            return Double.parseDouble(teks);
-        } catch (NumberFormatException e) {
-            return -1; // sentinel: nilai tidak valid
-        }
-    }
-    
-        // BARU: hitung & tampilkan kembalian setiap kali bayar atau total berubah.
-    private void hitungKembalian() {
-        double bayar = parseBayar();
-        double total = hitungTotal();
-        if (bayar < 0) {
-            kembalian.setText("Rp -");
+    // ----- Simpan & reset -----
+    private void simpan() {
+        if (selP == null) { JOptionPane.showMessageDialog(this, "Pilih peminjam dari daftar"); return; }
+        if (keranjang.isEmpty()) { JOptionPane.showMessageDialog(this, "Tambahkan minimal satu buku"); return; }
+        if (punyaTerlambat(selP[0])) {
+            JOptionPane.showMessageDialog(this, "Peminjam masih punya buku terlambat");
+            hintWarn.setVisible(true);
             return;
         }
-        double sisa = bayar - total;
-        kembalian.setText("Rp " + String.format("%,.0f", sisa));
-    }
 
-    private void resetSemua() {
-        keranjang.clear();
-        ((DefaultTableModel) jTable1.getModel()).setRowCount(0);
-        resetInputBarang();
-        labelTotal.setText("Rp -");
-        kembalian.setText("Rp -");
-        inputBayar.setText("-");
-        jComboBox1.setSelectedIndex(0);
-        keteranganFinal = "";       // ← reset field instance
-        jTextField8.setText("");    // ← baru reset di sini, bukan di resetInputBarang
-        autoNoPO();
-    }
-
-    private void resetInputBarang() {
-        idBarangDipilih = "";
-        jTextField4.setText("");
-        jTextField5.setText("");
-        jTextField6.setText("0");
-        jTextField7.setText("1");
-//        jTextField8.setText("");
-    }
-
-    // Reset semua (batal)
-//    private void resetSemua() {
-//        keranjang.clear();
-//        ((DefaultTableModel) jTable1.getModel()).setRowCount(0);
-//        resetInputBarang();
-//        total.setText("Rp -");
-//        bayar.setText("Rp -");
-//        kembalian.setText("Rp -");
-//        autoNoNota();
-//    }
-
-    private void simpanPembelian() {
-        if (keranjang.isEmpty()) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Keranjang masih kosong!");
-            return;
-        }
-        if (jComboBox1.getSelectedIndex() <= 0) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Pilih supplier terlebih dahulu!");
-            return;
-        }
- 
-        String selectedSupplier = (String) jComboBox1.getSelectedItem();
-        if (selectedSupplier == null || !selectedSupplier.contains(" | ")) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Supplier tidak valid, silakan pilih ulang!");
-            return;
-        }
-        String idSupplier = selectedSupplier.split(" \\| ")[0].trim();
-        if (idSupplier.isEmpty()) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Supplier tidak valid, silakan pilih ulang!");
-            return;
-        }
- 
-        double totalVal = hitungTotal();
-        double bayarVal = parseBayar();
- 
-        if (bayarVal < 0) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Uang bayar harus berupa angka yang valid!");
-            return;
-        }
-        if (bayarVal < totalVal) {
-            javax.swing.JOptionPane.showMessageDialog(this,
-                "Uang bayar (Rp " + String.format("%,.0f", bayarVal) +
-                ") kurang dari total (Rp " + String.format("%,.0f", totalVal) + ")!");
-            return;
-        }
- 
-        double kembalianVal = bayarVal - totalVal;
- 
-        String idPembelian = jTextField1.getText();
-        String noPO        = jTextField2.getText();
-        String tanggal      = LocalDate.now().toString();
-        String keterangan = keteranganFinal;
- 
+        LocalDate t = LocalDate.now();
+        String no = nextNoPinjam(t);
         try {
             conn.setAutoCommit(false);
- 
-            // Insert pembelian (sekarang termasuk Bayar dan Kembalian)
-            try (PreparedStatement ps = conn.prepareStatement(
-                    "INSERT INTO pembelian (ID_Pembelian, No_PO, Tanggal_Pembelian, " +
-                    "Total, Bayar, Kembalian, Keterangan, ID_Pegawai, ID_Supplier) " +
-                    "VALUES (?,?,?,?,?,?,?,?,?)")) {
-                ps.setString(1, idPembelian);
-                ps.setString(2, noPO);
-                ps.setString(3, tanggal);
-                ps.setDouble(4, totalVal);
-                ps.setDouble(5, bayarVal);
-                ps.setDouble(6, kembalianVal);
-                ps.setString(7, keterangan.isEmpty() ? "-" : keterangan);
-                ps.setString(8, "PGW001"); // TODO: ganti dengan ID pegawai login
-                ps.setString(9, idSupplier);
-                ps.executeUpdate();
-            }
- 
-            // Insert detail_pembelian & tambah stok
-            for (Object[] item : keranjang) {
-                String idBarang   = (String) item[0];
-                double hargaBeli  = (double) item[2];
-                int qtyCnt        = (int)    item[3];
-                double sub        = (double) item[4];
- 
-                try (PreparedStatement ps2 = conn.prepareStatement(
-                        "INSERT INTO detail_pembelian (ID_Pembelian, ID_Barang, Qty, " +
-                        "Harga_Beli, Subtotal) VALUES (?,?,?,?,?)")) {
-                    ps2.setString(1, idPembelian);
-                    ps2.setString(2, idBarang);
-                    ps2.setInt(3, qtyCnt);
-                    ps2.setDouble(4, hargaBeli);
-                    ps2.setDouble(5, sub);
-                    ps2.executeUpdate();
-                }
- 
-                // TAMBAH stok (bukan kurangi, karena ini pembelian/restok)
-                try (PreparedStatement psUpdate = conn.prepareStatement(
-                        "UPDATE barang SET Stok = Stok + ? WHERE ID_Barang = ?")) {
-                    psUpdate.setInt(1, qtyCnt);
-                    psUpdate.setString(2, idBarang);
-                    int affected = psUpdate.executeUpdate();
-                    if (affected == 0) {
-                        throw new SQLException("Barang dengan ID " + idBarang + " tidak ditemukan saat update stok.");
+
+            // cek ulang ketersediaan (menghindari dua transaksi mengambil eksemplar terakhir)
+            for (String[] k : keranjang) {
+                try (PreparedStatement ps = conn.prepareStatement(SQL_TERSEDIA_SATU)) {
+                    ps.setString(1, k[0]);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next() || rs.getInt(1) <= 0)
+                            throw new SQLException("Buku \"" + k[1] + "\" sudah tidak tersedia.");
                     }
                 }
             }
- 
-            conn.commit();
- 
-            javax.swing.JOptionPane.showMessageDialog(this, "Pembelian berhasil disimpan!");
-            cetakPDF(idPembelian);
-            resetSemua();
- 
-        } catch (Exception e) {
-            try {
-                conn.rollback();
-            } catch (SQLException rollbackEx) {
-                rollbackEx.printStackTrace();
+            try (PreparedStatement ps = conn.prepareStatement(SQL_INSERT_HEAD)) {
+                ps.setString(1, no);
+                ps.setDate(2, java.sql.Date.valueOf(t));
+                ps.setDate(3, java.sql.Date.valueOf(t.plusDays(LAMA_PINJAM)));
+                ps.setString(4, selP[0]);
+                ps.setString(5, ID_PETUGAS);
+                ps.executeUpdate();
             }
-            javax.swing.JOptionPane.showMessageDialog(this, "Gagal simpan, transaksi dibatalkan: " + e.getMessage());
-            e.printStackTrace();
+            try (PreparedStatement ps = conn.prepareStatement(SQL_INSERT_DETAIL)) {
+                for (String[] k : keranjang) {
+                    ps.setString(1, no);
+                    ps.setString(2, k[0]);
+                    ps.executeUpdate();
+                }
+            }
+            conn.commit();
+            JOptionPane.showMessageDialog(this, "Peminjaman tersimpan (" + no + ")");
+            resetForm();
+        } catch (Exception e) {
+            try { conn.rollback(); } catch (SQLException ex) { ex.printStackTrace(); }
+            JOptionPane.showMessageDialog(this, "Gagal simpan, transaksi dibatalkan: " + e.getMessage());
         } finally {
-            try {
-                conn.setAutoCommit(true);
-            } catch (SQLException autoCommitEx) {
-                autoCommitEx.printStackTrace();
+            try { conn.setAutoCommit(true); } catch (SQLException ex) { ex.printStackTrace(); }
+        }
+    }
+
+    private void resetForm() {
+        keranjang.clear();
+        refreshSemua();
+        scrollMain.getVerticalScrollBar().setValue(0);
+    }
+
+    // =========================================================
+    //  HELPER UI
+    // =========================================================
+    private JTextField input(boolean readOnly) {
+        JTextField t = new JTextField();
+        t.setFont(readOnly ? FB : F);
+        t.setBorder(new CompoundBorder(new LineBorder(INPUT_BD, 1, true), new EmptyBorder(3, 8, 3, 8)));
+        if (readOnly) {
+            t.setEditable(false);
+            t.setBackground(new Color(0xE9ECEF));
+            t.setForeground(MUTED);
+        }
+        return t;
+    }
+
+    private JPanel field(String label, JComponent c) {
+        JLabel l = new JLabel(label);
+        l.setFont(new Font("Segoe UI", Font.BOLD, 11));
+        l.setForeground(MUTED);
+        c.setPreferredSize(new Dimension(0, 30));
+        JPanel p = new JPanel(new BorderLayout(0, 3));
+        p.setOpaque(false);
+        p.add(l, BorderLayout.NORTH);
+        p.add(c, BorderLayout.CENTER);
+        p.setBorder(new EmptyBorder(0, 0, 10, 0));
+        return p;
+    }
+
+    private JPanel grid(int cols, JComponent... items) {
+        JPanel g = new JPanel(new GridLayout(1, cols, 10, 0));
+        g.setOpaque(false);
+        for (JComponent c : items) g.add(c);
+        return g;
+    }
+
+    private JPanel card(JLabel title, JComponent right, JComponent body) {
+        title.setFont(FB);
+        title.setForeground(TEXT);
+        JPanel head = new JPanel(new BorderLayout(8, 0));
+        head.setBackground(HEAD_BG);
+        head.setBorder(new CompoundBorder(new MatteBorder(0, 0, 1, 0, BORDER), new EmptyBorder(9, 14, 9, 14)));
+        head.add(title, BorderLayout.WEST);
+        if (right != null) head.add(right, BorderLayout.EAST);
+        JPanel c = new JPanel(new BorderLayout());
+        c.setBackground(Color.WHITE);
+        c.setBorder(new LineBorder(BORDER, 1, true));
+        c.add(head, BorderLayout.NORTH);
+        c.add(body, BorderLayout.CENTER);
+        return c;
+    }
+
+    private JPanel pillPanel(JLabel l, Color bg, Color fg) {
+        JPanel w = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        w.setOpaque(false);
+        w.add(new Pill(l, bg, fg));
+        return w;
+    }
+
+    private void styleTable(JTable t, int[] widths) {
+        t.setFont(F);
+        t.setForeground(TEXT);
+        t.setRowHeight(30);
+        t.setShowVerticalLines(false);
+        t.setShowHorizontalLines(true);
+        t.setGridColor(TH_BG);
+        t.setIntercellSpacing(new Dimension(0, 1));
+        t.setSelectionBackground(new Color(0xE8EAF6));
+        t.setSelectionForeground(TEXT);
+        t.setFillsViewportHeight(true);
+        t.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
+
+        JTableHeader th = t.getTableHeader();
+        th.setReorderingAllowed(false);
+        th.setPreferredSize(new Dimension(0, 30));
+        th.setDefaultRenderer((tb, v, sel, foc, r, c) -> {
+            JLabel l = new JLabel(String.valueOf(v));
+            l.setOpaque(true);
+            l.setBackground(TH_BG);
+            l.setForeground(MUTED);
+            l.setFont(new Font("Segoe UI", Font.BOLD, 11));
+            l.setBorder(new CompoundBorder(new MatteBorder(0, 0, 1, 0, BORDER), new EmptyBorder(0, 10, 0, 10)));
+            return l;
+        });
+        DefaultTableCellRenderer text = new DefaultTableCellRenderer();
+        text.setBorder(new EmptyBorder(0, 10, 0, 10));
+        t.setDefaultRenderer(Object.class, text);
+        for (int i = 0; i < widths.length; i++) t.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+    }
+
+    private void handCursor(JTable t, int col) {
+        t.addMouseMotionListener(new MouseMotionAdapter() {
+            @Override public void mouseMoved(MouseEvent e) {
+                int r = t.rowAtPoint(e.getPoint()), c = t.columnAtPoint(e.getPoint());
+                t.setCursor(Cursor.getPredefinedCursor(r >= 0 && c == col ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
+            }
+        });
+    }
+
+    /** Tabel yang menampilkan teks tengah saat kosong. */
+    private static class EmptyTable extends JTable {
+        private final String emptyText;
+        EmptyTable(TableModel m, String emptyText) { super(m); this.emptyText = emptyText; }
+        @Override protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            if (getRowCount() == 0) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                g2.setColor(new Color(0x6C757D));
+                g2.setFont(F);
+                FontMetrics fm = g2.getFontMetrics();
+                int y = Math.max(getHeight() / 2, 22) ;
+                g2.drawString(emptyText, (getWidth() - fm.stringWidth(emptyText)) / 2, y);
+                g2.dispose();
             }
         }
     }
-    
-    
-    private void cetakPDF(String idPembelian) {
-        try {
-            String path = "C:\\Users\\marko\\OneDrive\\Documents\\NetBeansProjects\\appSparePart\\src\\main\\java\\navbar\\LaporanPembelian.jrxml";
- 
-            java.io.File file = new java.io.File(path);
-            if (!file.exists()) {
-                javax.swing.JOptionPane.showMessageDialog(this,
-                    "File tidak ditemukan:\n" + file.getAbsolutePath());
-                return;
-            }
- 
-            JasperReport report = JasperCompileManager.compileReport(path);
- 
-            Map<String, Object> params = new HashMap<>();
-            params.put("ID_Pembelian", idPembelian);
- 
-            JasperPrint print = JasperFillManager.fillReport(report, params, conn);
-            JasperViewer.viewReport(print, false);
- 
-        } catch (Exception e) {
-            e.printStackTrace();
-            javax.swing.JOptionPane.showMessageDialog(this,
-                "Gagal cetak:\n" + e.getClass().getName() + "\n" + e.getMessage());
+
+    /** Badge berbentuk pil. */
+    private static class Pill extends JPanel {
+        private final Color bg;
+        Pill(JLabel l, Color bg, Color fg) {
+            super(new BorderLayout());
+            this.bg = bg;
+            setOpaque(false);
+            l.setFont(new Font("Segoe UI", Font.BOLD, 11));
+            l.setForeground(fg);
+            l.setBorder(new EmptyBorder(2, 9, 2, 9));
+            add(l);
+        }
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(bg);
+            g2.fillRoundRect(0, 0, getWidth(), getHeight(), getHeight(), getHeight());
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    /** Renderer sel berbentuk badge; warna ditentukan oleh nilai sel. */
+    private static class PillRenderer implements TableCellRenderer {
+        private final Function<String, Color[]> colors;
+        PillRenderer(Function<String, Color[]> colors) { this.colors = colors; }
+        @Override
+        public Component getTableCellRendererComponent(JTable t, Object v, boolean sel, boolean foc, int r, int c) {
+            String s = String.valueOf(v);
+            Color[] cl = colors.apply(s);
+            JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 4));
+            p.setOpaque(true);
+            p.setBackground(sel ? t.getSelectionBackground() : Color.WHITE);
+            p.add(new Pill(new JLabel(s), cl[0], cl[1]));
+            return p;
+        }
+    }
+
+    /** Tombol rounded berwarna (tidak terpengaruh Look & Feel). */
+    private static class RoundButton extends JButton {
+        private final Color base;
+        RoundButton(String text, Color base) {
+            super(text);
+            this.base = base;
+            setFont(FB);
+            setForeground(Color.WHITE);
+            setFocusPainted(false);
+            setContentAreaFilled(false);
+            setBorder(new EmptyBorder(7, 14, 7, 14));
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        }
+        @Override protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            Color c = base;
+            if (getModel().isPressed()) c = base.darker();
+            else if (getModel().isRollover()) c = base.brighter();
+            g2.setColor(c);
+            g2.fillRoundRect(0, 0, getWidth(), getHeight(), 8, 8);
+            g2.dispose();
+            super.paintComponent(g);
         }
     }
 
@@ -936,7 +1158,7 @@ public class Peminjaman extends javax.swing.JPanel {
     }//GEN-LAST:event_jTextField3ActionPerformed
 
     private void jTextField4ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jTextField4ActionPerformed
-        cariBarang();
+        
     }//GEN-LAST:event_jTextField4ActionPerformed
 
     private void jTextField5ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jTextField5ActionPerformed
@@ -956,24 +1178,24 @@ public class Peminjaman extends javax.swing.JPanel {
     }//GEN-LAST:event_jTextField8ActionPerformed
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
-        resetInputBarang();
+        
     }//GEN-LAST:event_jButton1ActionPerformed
 
     private void jButton2ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton2ActionPerformed
-        tambahKeKeranjang();
+        
     }//GEN-LAST:event_jButton2ActionPerformed
 
     private void cetakTransaksiActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cetakTransaksiActionPerformed
-        simpanPembelian();
+        
     }//GEN-LAST:event_cetakTransaksiActionPerformed
 
     private void jButton4ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton4ActionPerformed
 
-        resetSemua();
+        
     }//GEN-LAST:event_jButton4ActionPerformed
 
     private void inputBayarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_inputBayarActionPerformed
-        hitungKembalian();
+        
     }//GEN-LAST:event_inputBayarActionPerformed
 
 
