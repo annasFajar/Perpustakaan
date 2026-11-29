@@ -17,7 +17,7 @@ public class koneksi {
         Connection conn = null;
         try {
             conn = DriverManager.getConnection(
-                "jdbc:mysql://localhost/db_spareparts?useSSL=false&serverTimezone=UTC",
+                "jdbc:mysql://localhost:3306/db_perpustakaan",
                 "root", ""
             );
             System.out.println("Koneksi berhasil!");
