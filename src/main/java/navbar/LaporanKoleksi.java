@@ -8,75 +8,352 @@ package navbar;
  *
  * @author ACER
  */
-import component.FormSupplier;
+import com.lowagie.text.Document;
+import com.lowagie.text.Element;
+import com.lowagie.text.PageSize;
+import com.lowagie.text.Paragraph;
+import com.lowagie.text.Phrase;
+import com.lowagie.text.pdf.PdfPCell;
+import com.lowagie.text.pdf.PdfPTable;
+import com.lowagie.text.pdf.PdfWriter;
+import java.awt.*;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStreamWriter;
+import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.ResultSet;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import javax.swing.*;
+import javax.swing.border.CompoundBorder;
+import javax.swing.border.EmptyBorder;
+import javax.swing.border.LineBorder;
+import javax.swing.border.MatteBorder;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.JTableHeader;
 import koneksi.koneksi;
 
 public class LaporanKoleksi extends javax.swing.JPanel {
-    Connection conn;
+    
+    // ===== Warna (dari CSS HTML) =====
+    private static final Color NAVY      = new Color(0x1a237e);
+    private static final Color NAVBAR    = new Color(11, 11, 101);
+    private static final Color BG        = new Color(0xeef0f4);
+    private static final Color BORDER    = new Color(0xdee2e6);
+    private static final Color CARD_HEAD = new Color(0xf8f9fa);
+    private static final Color TH_BG     = new Color(0xf1f3f5);
+    private static final Color TEXT_MUTE = new Color(0x495057);
+    private static final Color GRAY      = new Color(0x546e7a);
+
     /**
-     * Creates new form MasterBarang
+     * Ekspresi kolom "Tersedia". Default = jumlah eksemplar.
+     * Ganti dengan subquery tabel peminjaman Anda (lihat NavMasterBuku).
      */
+    private static final String TERSEDIA_SQL = "b.eks";
+
+    private static final String[] HEAD = {"Kode", "Judul", "Pengarang", "Kategori",
+        "Eks.", "Tersedia", "Th. masuk", "Kondisi"};
+
+    private DefaultTableModel model;
+    private JTable tblKoleksi;
+    private JLabel lblFooter;
+
     public LaporanKoleksi() {
-        initComponents();
-        loadSupplier();
-        
-        cariSupplier.addFocusListener(new java.awt.event.FocusAdapter() {
-            @Override
-            public void focusGained(java.awt.event.FocusEvent e) {
-                if (cariSupplier.getText().equals("Cari nama / Kode supplier...")) {
-                    cariSupplier.setText("");
-                }
+        initUI();
+        loadKoleksi();
+    }
+
+    // =====================================================================
+    //  UI
+    // =====================================================================
+    private void initUI() {
+        setLayout(new BorderLayout());
+        setPreferredSize(new Dimension(780, 540));
+        add(buildNavbar(), BorderLayout.NORTH);
+
+        JPanel content = new JPanel(new BorderLayout());
+        content.setBackground(BG);
+        content.setBorder(new EmptyBorder(15, 15, 15, 15));
+        content.add(buildCard(), BorderLayout.CENTER);
+        add(content, BorderLayout.CENTER);
+    }
+
+    private JPanel buildNavbar() {
+        JPanel nav = new JPanel(new FlowLayout(FlowLayout.LEFT, 15, 12));
+        nav.setBackground(NAVBAR);
+        nav.setPreferredSize(new Dimension(780, 50));
+        nav.add(navLabel("Laporan Koleksi", 18, true));
+        nav.add(navLabel(">", 12, false));
+        nav.add(navLabel("Laporan", 12, false));
+        nav.add(navLabel(">", 12, false));
+        nav.add(navLabel("Koleksi", 12, false));
+        return nav;
+    }
+
+    private JLabel navLabel(String text, int size, boolean bold) {
+        JLabel l = new JLabel(text);
+        l.setFont(new Font("Baskerville Old Face", bold ? Font.BOLD : Font.PLAIN, size));
+        l.setForeground(Color.WHITE);
+        return l;
+    }
+
+    private JPanel buildCard() {
+        // ---- Header card: judul kiri, tombol kanan ----
+        JLabel title = new JLabel("Laporan koleksi buku");
+        title.setFont(new Font("Segoe UI", Font.BOLD, 13));
+
+        JButton btnPdf = smallButton("Cetak / PDF", NAVY);
+        JButton btnCsv = smallButton("Export CSV", GRAY);
+        btnPdf.addActionListener(e -> exportPdf());
+        btnCsv.addActionListener(e -> exportCsv());
+
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        btns.setOpaque(false);
+        btns.add(btnPdf);
+        btns.add(btnCsv);
+
+        JPanel head = new JPanel(new BorderLayout());
+        head.setBackground(CARD_HEAD);
+        head.setBorder(new CompoundBorder(new MatteBorder(0, 0, 1, 0, BORDER), new EmptyBorder(8, 14, 8, 14)));
+        head.add(title, BorderLayout.WEST);
+        head.add(btns, BorderLayout.EAST);
+
+        // ---- Tabel ----
+        model = new DefaultTableModel(new Object[][]{}, HEAD) {
+            @Override public boolean isCellEditable(int r, int c) { return false; }
+            @Override public Class<?> getColumnClass(int c) {
+                return (c == 4 || c == 5 || c == 6) ? Integer.class : String.class;
             }
+        };
+        tblKoleksi = new JTable(model);
+        styleTable();
+
+        JScrollPane sp = new JScrollPane(tblKoleksi);
+        sp.setBorder(null);
+        sp.getViewport().setBackground(Color.WHITE);
+
+        // ---- Footer total ----
+        lblFooter = new JLabel("Total: 0 judul · 0 eksemplar");
+        lblFooter.setFont(new Font("Segoe UI", Font.BOLD, 12));
+
+        JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        foot.setBackground(CARD_HEAD);
+        foot.setBorder(new CompoundBorder(new MatteBorder(1, 0, 0, 0, BORDER), new EmptyBorder(9, 14, 9, 14)));
+        foot.add(lblFooter);
+
+        JPanel card = new JPanel(new BorderLayout());
+        card.setBackground(Color.WHITE);
+        card.setBorder(new LineBorder(BORDER));
+        card.add(head, BorderLayout.NORTH);
+        card.add(sp, BorderLayout.CENTER);
+        card.add(foot, BorderLayout.SOUTH);
+        return card;
+    }
+
+    private void styleTable() {
+        tblKoleksi.setRowHeight(28);
+        tblKoleksi.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        tblKoleksi.setShowVerticalLines(false);
+        tblKoleksi.setGridColor(new Color(0xf1f3f5));
+        tblKoleksi.setSelectionBackground(new Color(0xf8f9fa));
+        tblKoleksi.setSelectionForeground(Color.BLACK);
+        tblKoleksi.setFillsViewportHeight(true);
+        tblKoleksi.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
+
+        JTableHeader th = tblKoleksi.getTableHeader();
+        th.setReorderingAllowed(false);
+        th.setPreferredSize(new Dimension(100, 30));
+        th.setDefaultRenderer(new DefaultTableCellRenderer() {
             @Override
-            public void focusLost(java.awt.event.FocusEvent e) {
-                if (cariSupplier.getText().isEmpty()) {
-                    cariSupplier.setText("Cari nama / Kode supplier...");
-                    loadSupplier();
-                }
+            public Component getTableCellRendererComponent(JTable t, Object v, boolean s, boolean f, int r, int c) {
+                JLabel l = (JLabel) super.getTableCellRendererComponent(t, v, false, false, r, c);
+                l.setBackground(TH_BG);
+                l.setForeground(TEXT_MUTE);
+                l.setFont(new Font("Segoe UI", Font.BOLD, 11));
+                l.setBorder(new CompoundBorder(new MatteBorder(0, 0, 1, 0, BORDER), new EmptyBorder(0, 10, 0, 10)));
+                l.setHorizontalAlignment(SwingConstants.LEFT);
+                return l;
             }
         });
-    }
 
-    public void loadSupplier() {
-    try {
-        conn = koneksi.getConnection();
-
-        // Total supplier
-        ResultSet rsTotal = conn.createStatement().executeQuery(
-            "SELECT COUNT(*) FROM supplier");
-        rsTotal.next();
-        nav14.setText("Daftar Supplier  |  " + rsTotal.getInt(1) + " supplier");
-
-        // Data tabel
-        ResultSet rs = conn.createStatement().executeQuery(
-            "SELECT ID_Supplier, Nama_Supplier, Telepon, Pic " +
-            "FROM supplier ORDER BY ID_Supplier ASC");
-
-        DefaultTableModel model = (DefaultTableModel) jTable3.getModel();
-        model.setRowCount(0);
-        while (rs.next()) {
-            model.addRow(new Object[]{
-                rs.getString("ID_Supplier"),
-                rs.getString("Nama_Supplier"),
-                rs.getString("Telepon"),
-                rs.getString("Pic"),
-                "Edit"
-            });
+        int[] w = {60, 175, 115, 115, 40, 60, 70, 90};
+        for (int i = 0; i < w.length; i++) {
+            tblKoleksi.getColumnModel().getColumn(i).setPreferredWidth(w[i]);
         }
 
+        DefaultTableCellRenderer cell = new DefaultTableCellRenderer() {
+            {
+                setBorder(new EmptyBorder(0, 10, 0, 10));
+                setHorizontalAlignment(SwingConstants.LEFT);
+            }
+        };
+        tblKoleksi.setDefaultRenderer(String.class, cell);
+        tblKoleksi.setDefaultRenderer(Integer.class, cell);
+    }
+
+    private JButton smallButton(String text, Color bg) {
+        JButton b = new JButton(text);
+        b.setFont(new Font("Segoe UI", Font.BOLD, 11));
+        b.setForeground(Color.WHITE);
+        b.setBackground(bg);
+        b.setFocusPainted(false);
+        b.setBorder(new EmptyBorder(4, 10, 4, 10));
+        b.setOpaque(true);
+        b.setBorderPainted(false);
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return b;
+    }
+
+    // =====================================================================
+    //  DATA
+    // =====================================================================
+    public final void loadKoleksi() {
+        try {
+            Connection conn = koneksi.getConnection();
+            String sql = "SELECT b.kode, b.judul, b.pengarang, b.kategori, b.eks, "
+                    + TERSEDIA_SQL + " AS tersedia, b.masuk, b.kondisi "
+                    + "FROM buku b ORDER BY b.kode ASC";
+            model.setRowCount(0);
+            int totalEks = 0;
+            try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+                while (rs.next()) {
+                    int eks = rs.getInt("eks");
+                    totalEks += eks;
+                    model.addRow(new Object[]{
+                        rs.getString("kode"),
+                        rs.getString("judul"),
+                        rs.getString("pengarang"),
+                        rs.getString("kategori"),
+                        eks,
+                        rs.getInt("tersedia"),
+                        rs.getInt("masuk"),
+                        rs.getString("kondisi")
+                    });
+                }
+            }
+            lblFooter.setText("Total: " + model.getRowCount() + " judul · " + totalEks + " eksemplar");
         } catch (Exception e) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Gagal load supplier: " + e.getMessage());
+            JOptionPane.showMessageDialog(this, "Gagal load laporan koleksi: " + e.getMessage());
         }
     }
-    /**
-     * This method is called from within the constructor to initialize the form.
-     * WARNING: Do NOT modify this code. The content of this method is always
-     * regenerated by the Form Editor.
-     */
-    @SuppressWarnings("unchecked")
+
+    // =====================================================================
+    //  EXPORT
+    // =====================================================================
+    private File pilihFile(String namaDefault, String ekstensi, String deskripsi) {
+        JFileChooser fc = new JFileChooser();
+        fc.setSelectedFile(new File(namaDefault));
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter(deskripsi, ekstensi));
+        if (fc.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return null;
+        File f = fc.getSelectedFile();
+        if (!f.getName().toLowerCase().endsWith("." + ekstensi)) {
+            f = new File(f.getParentFile(), f.getName() + "." + ekstensi);
+        }
+        if (f.exists() && JOptionPane.showConfirmDialog(this,
+                "File sudah ada. Timpa?", "Konfirmasi", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+            return null;
+        }
+        return f;
+    }
+
+    /** Export CSV (dengan BOM UTF-8 agar terbuka benar di Excel), sama seperti csv() di HTML. */
+    private void exportCsv() {
+        if (model.getRowCount() == 0) {
+            JOptionPane.showMessageDialog(this, "Tidak ada data untuk diexport.");
+            return;
+        }
+        File f = pilihFile("r1_perpustakaan.csv", "csv", "File CSV (*.csv)");
+        if (f == null) return;
+        try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8))) {
+            pw.write('\uFEFF');
+            pw.println(csvRow(HEAD));
+            for (int r = 0; r < model.getRowCount(); r++) {
+                String[] row = new String[HEAD.length];
+                for (int c = 0; c < HEAD.length; c++) {
+                    Object v = model.getValueAt(r, c);
+                    row[c] = v == null ? "" : v.toString();
+                }
+                pw.println(csvRow(row));
+            }
+            JOptionPane.showMessageDialog(this, "CSV tersimpan:\n" + f.getAbsolutePath());
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Gagal export CSV: " + e.getMessage());
+        }
+    }
+
+    private String csvRow(String[] cols) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < cols.length; i++) {
+            if (i > 0) sb.append(',');
+            sb.append('"').append(cols[i].replace("\"", "\"\"")).append('"');
+        }
+        return sb.toString();
+    }
+
+    /** Cetak / PDF memakai iText (com.lowagie, sudah ada di pom.xml). */
+    private void exportPdf() {
+        if (model.getRowCount() == 0) {
+            JOptionPane.showMessageDialog(this, "Tidak ada data untuk dicetak.");
+            return;
+        }
+        File f = pilihFile("laporan_koleksi_buku.pdf", "pdf", "File PDF (*.pdf)");
+        if (f == null) return;
+
+        Document doc = new Document(PageSize.A4.rotate(), 30, 30, 30, 30);
+        try {
+            PdfWriter.getInstance(doc, new FileOutputStream(f));
+            doc.open();
+
+            com.lowagie.text.Font fTitle = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 14, com.lowagie.text.Font.BOLD);
+            com.lowagie.text.Font fSub   = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 9);
+            com.lowagie.text.Font fHead  = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 9, com.lowagie.text.Font.BOLD);
+            com.lowagie.text.Font fCell  = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 9);
+
+            doc.add(new Paragraph("Laporan Koleksi Buku", fTitle));
+            Paragraph sub = new Paragraph("Perpustakaan SMA Negeri 1  |  Dicetak: "
+                    + LocalDate.now().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")), fSub);
+            sub.setSpacingAfter(10);
+            doc.add(sub);
+
+            PdfPTable table = new PdfPTable(HEAD.length);
+            table.setWidthPercentage(100);
+            table.setWidths(new float[]{1.1f, 3.6f, 2.5f, 2.3f, 0.8f, 1.1f, 1.2f, 1.6f});
+            table.setHeaderRows(1);
+
+            for (String h : HEAD) {
+                PdfPCell c = new PdfPCell(new Phrase(h, fHead));
+                c.setBackgroundColor(TH_BG);
+                c.setPadding(5);
+                table.addCell(c);
+            }
+            for (int r = 0; r < model.getRowCount(); r++) {
+                for (int c = 0; c < HEAD.length; c++) {
+                    Object v = model.getValueAt(r, c);
+                    PdfPCell cell = new PdfPCell(new Phrase(v == null ? "" : v.toString(), fCell));
+                    cell.setPadding(4);
+                    table.addCell(cell);
+                }
+            }
+            doc.add(table);
+
+            Paragraph foot = new Paragraph(lblFooter.getText(), fHead);
+            foot.setAlignment(Element.ALIGN_RIGHT);
+            foot.setSpacingBefore(10);
+            doc.add(foot);
+            doc.close();
+
+            if (Desktop.isDesktopSupported()) {
+                try { Desktop.getDesktop().open(f); } catch (Exception ignored) { }
+            }
+        } catch (Exception e) {
+            if (doc.isOpen()) doc.close();
+            JOptionPane.showMessageDialog(this, "Gagal membuat PDF: " + e.getMessage());
+        }
+    }
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
 
@@ -226,14 +503,16 @@ public class LaporanKoleksi extends javax.swing.JPanel {
             mainContainLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
             .addGroup(mainContainLayout.createSequentialGroup()
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addGroup(mainContainLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                    .addComponent(nav14)
+                .addGroup(mainContainLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(mainContainLayout.createSequentialGroup()
+                        .addComponent(jScrollPane3, javax.swing.GroupLayout.PREFERRED_SIZE, 729, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(nav14))
                     .addGroup(mainContainLayout.createSequentialGroup()
                         .addComponent(cariSupplier, javax.swing.GroupLayout.PREFERRED_SIZE, 560, javax.swing.GroupLayout.PREFERRED_SIZE)
                         .addGap(18, 18, 18)
-                        .addComponent(jButton1, javax.swing.GroupLayout.PREFERRED_SIZE, 151, javax.swing.GroupLayout.PREFERRED_SIZE))
-                    .addComponent(jScrollPane3))
-                .addContainerGap(15, Short.MAX_VALUE))
+                        .addComponent(jButton1, javax.swing.GroupLayout.PREFERRED_SIZE, 151, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addContainerGap(0, Short.MAX_VALUE))
         );
         mainContainLayout.setVerticalGroup(
             mainContainLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
@@ -242,11 +521,14 @@ public class LaporanKoleksi extends javax.swing.JPanel {
                 .addGroup(mainContainLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
                     .addComponent(cariSupplier, javax.swing.GroupLayout.DEFAULT_SIZE, 32, Short.MAX_VALUE)
                     .addComponent(jButton1, javax.swing.GroupLayout.DEFAULT_SIZE, 32, Short.MAX_VALUE))
-                .addGap(32, 32, 32)
-                .addComponent(nav14)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addComponent(jScrollPane3, javax.swing.GroupLayout.PREFERRED_SIZE, 352, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addContainerGap(16, Short.MAX_VALUE))
+                .addGroup(mainContainLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(mainContainLayout.createSequentialGroup()
+                        .addGap(32, 32, 32)
+                        .addComponent(nav14))
+                    .addGroup(mainContainLayout.createSequentialGroup()
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(jScrollPane3, javax.swing.GroupLayout.PREFERRED_SIZE, 352, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addContainerGap(63, Short.MAX_VALUE))
         );
 
         javax.swing.GroupLayout layoutLayout = new javax.swing.GroupLayout(layout);
@@ -270,52 +552,11 @@ public class LaporanKoleksi extends javax.swing.JPanel {
     }// </editor-fold>//GEN-END:initComponents
 
     private void cariSupplierActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_cariSupplierActionPerformed
-        String keyword = cariSupplier.getText().trim().toLowerCase();
-
-        if (keyword.isEmpty() || keyword.equals("cari nama / kode supplier...")) {
-            loadSupplier();
-            return;
-        }
-
-        try {
-            conn = koneksi.getConnection();
-            ResultSet rs = conn.createStatement().executeQuery(
-                "SELECT ID_Supplier, Nama_Supplier, Telepon, Pic " +
-                "FROM supplier " +
-                "WHERE LOWER(ID_Supplier)    LIKE '%" + keyword + "%' " +
-                "   OR LOWER(Nama_Supplier)  LIKE '%" + keyword + "%' " +
-                "   OR LOWER(Telepon)        LIKE '%" + keyword + "%' " +
-                "   OR LOWER(Pic)            LIKE '%" + keyword + "%' " +
-                "ORDER BY ID_Supplier ASC");
-
-            DefaultTableModel model = (DefaultTableModel) jTable3.getModel();
-            model.setRowCount(0);
-            while (rs.next()) {
-                model.addRow(new Object[]{
-                    rs.getString("ID_Supplier"),
-                    rs.getString("Nama_Supplier"),
-                    rs.getString("Telepon"),
-                    rs.getString("Pic")
-                });
-            }
-
-            if (model.getRowCount() == 0) {
-                javax.swing.JOptionPane.showMessageDialog(this,
-                    "Supplier dengan kata kunci \"" + keyword + "\" tidak ditemukan.");
-                loadSupplier();
-            }
-
-        } catch (Exception e) {
-            javax.swing.JOptionPane.showMessageDialog(this, "Gagal mencari: " + e.getMessage());
-        }
+       
     }//GEN-LAST:event_cariSupplierActionPerformed
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
-        layout.removeAll();
-        layout.setLayout(new java.awt.BorderLayout());
-        layout.add(new FormSupplier(), java.awt.BorderLayout.CENTER);
-        layout.revalidate();
-        layout.repaint();
+        
     }//GEN-LAST:event_jButton1ActionPerformed
 
 
