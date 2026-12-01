@@ -27,9 +27,7 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.LinkedHashMap;
 import java.util.Locale;
-import java.util.Map;
 import javax.swing.*;
 import javax.swing.border.CompoundBorder;
 import javax.swing.border.EmptyBorder;
@@ -41,7 +39,7 @@ import javax.swing.table.JTableHeader;
 import koneksi.koneksi;
 
 public class LaporanKategori extends javax.swing.JPanel {
-    // ===== Warna (dari CSS HTML) =====
+    // ===== Warna =====
     private static final Color NAVY      = new Color(0x1a237e);
     private static final Color NAVBAR    = new Color(11, 11, 101);
     private static final Color BG        = new Color(0xeef0f4);
@@ -51,11 +49,9 @@ public class LaporanKategori extends javax.swing.JPanel {
     private static final Color TEXT_MUTE = new Color(0x495057);
     private static final Color GRAY      = new Color(0x546e7a);
 
-    /** Daftar kategori (sama dengan CAT di HTML / combo Master Buku). */
-    private static final String[] CAT = {"Fiksi", "Non-Fiksi", "Sains & Teknologi",
-        "Matematika", "Bahasa", "Sosial & Ekonomi", "Agama", "Referensi"};
-
     private static final String[] HEAD = {"Kategori", "Judul", "Eksemplar", "% dari total"};
+
+    private static final Locale ID = new Locale("id", "ID");
 
     private DefaultTableModel model;
     private JTable tblKategori;
@@ -101,17 +97,19 @@ public class LaporanKategori extends javax.swing.JPanel {
     }
 
     private JPanel buildCard() {
-        // ---- Header card: judul kiri, tombol kanan ----
         JLabel title = new JLabel("Laporan koleksi per kategori");
         title.setFont(new Font("Segoe UI", Font.BOLD, 13));
 
+        JButton btnRefresh = smallButton("Refresh", GRAY);
         JButton btnPdf = smallButton("Cetak / PDF", NAVY);
         JButton btnCsv = smallButton("Export CSV", GRAY);
+        btnRefresh.addActionListener(e -> loadKategori());
         btnPdf.addActionListener(e -> exportPdf());
         btnCsv.addActionListener(e -> exportCsv());
 
         JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         btns.setOpaque(false);
+        btns.add(btnRefresh);
         btns.add(btnPdf);
         btns.add(btnCsv);
 
@@ -121,7 +119,6 @@ public class LaporanKategori extends javax.swing.JPanel {
         head.add(title, BorderLayout.WEST);
         head.add(btns, BorderLayout.EAST);
 
-        // ---- Tabel ----
         model = new DefaultTableModel(new Object[][]{}, HEAD) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
             @Override public Class<?> getColumnClass(int c) {
@@ -135,7 +132,6 @@ public class LaporanKategori extends javax.swing.JPanel {
         sp.setBorder(null);
         sp.getViewport().setBackground(Color.WHITE);
 
-        // ---- Footer total ----
         lblFooter = new JLabel("Total: 0 judul · 0 eksemplar");
         lblFooter.setFont(new Font("Segoe UI", Font.BOLD, 12));
 
@@ -208,39 +204,41 @@ public class LaporanKategori extends javax.swing.JPanel {
     }
 
     // =====================================================================
-    //  DATA
+    //  DATA  (db_perpustakaan: kategori LEFT JOIN buku)
     // =====================================================================
     public final void loadKategori() {
+        // Semua kategori tetap tampil walau belum punya buku (LEFT JOIN),
+        // urut sesuai id_kategori. Sama dengan view v_laporan_kategori.
+        String sql = "SELECT k.nama AS kategori, "
+                   + "       COUNT(b.kode) AS jumlah_judul, "
+                   + "       COALESCE(SUM(b.eksemplar), 0) AS eksemplar "
+                   + "FROM kategori k "
+                   + "LEFT JOIN buku b ON b.id_kategori = k.id_kategori "
+                   + "GROUP BY k.id_kategori, k.nama "
+                   + "ORDER BY k.id_kategori";
         try {
             Connection conn = koneksi.getConnection();
-            Map<String, int[]> data = new LinkedHashMap<>(); // kategori -> {judul, eks}
-            for (String c : CAT) data.put(c, new int[]{0, 0});
+            java.util.List<Object[]> rows = new java.util.ArrayList<>();
+            int totalJudul = 0, totalEks = 0;
 
-            String sql = "SELECT kategori, COUNT(*) AS judul, COALESCE(SUM(eks), 0) AS eks "
-                    + "FROM buku GROUP BY kategori";
             try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
                 while (rs.next()) {
-                    // kategori di luar CAT tetap ditampilkan di baris bawah
-                    data.put(rs.getString("kategori"),
-                            new int[]{rs.getInt("judul"), rs.getInt("eks")});
+                    int judul = rs.getInt("jumlah_judul");
+                    int eks = rs.getInt("eksemplar");
+                    totalJudul += judul;
+                    totalEks += eks;
+                    rows.add(new Object[]{rs.getString("kategori"), judul, eks});
                 }
             }
 
-            int totalJudul = 0, totalEks = 0;
-            for (int[] v : data.values()) {
-                totalJudul += v[0];
-                totalEks += v[1];
-            }
-            int pembagi = totalEks == 0 ? 1 : totalEks; // seperti "||1" di HTML
+            int pembagi = totalEks == 0 ? 1 : totalEks; // hindari bagi nol
 
             model.setRowCount(0);
-            for (Map.Entry<String, int[]> e : data.entrySet()) {
-                double persen = e.getValue()[1] * 100.0 / pembagi;
+            for (Object[] r : rows) {
+                double persen = ((Integer) r[2]) * 100.0 / pembagi;
                 model.addRow(new Object[]{
-                    e.getKey(),
-                    e.getValue()[0],
-                    e.getValue()[1],
-                    String.format(new Locale("id", "ID"), "%.1f", persen) + "%"
+                    r[0], r[1], r[2],
+                    String.format(ID, "%.1f", persen) + "%"
                 });
             }
             lblFooter.setText("Total: " + totalJudul + " judul · " + totalEks + " eksemplar");
@@ -268,13 +266,13 @@ public class LaporanKategori extends javax.swing.JPanel {
         return f;
     }
 
-    /** Export CSV (dengan BOM UTF-8 agar terbuka benar di Excel), sama seperti csv() di HTML. */
+    /** Export CSV (BOM UTF-8 agar terbuka benar di Excel). */
     private void exportCsv() {
         if (model.getRowCount() == 0) {
             JOptionPane.showMessageDialog(this, "Tidak ada data untuk diexport.");
             return;
         }
-        File f = pilihFile("r3_perpustakaan.csv", "csv", "File CSV (*.csv)");
+        File f = pilihFile("laporan_kategori.csv", "csv", "File CSV (*.csv)");
         if (f == null) return;
         try (PrintWriter pw = new PrintWriter(new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8))) {
             pw.write('\uFEFF');
@@ -302,7 +300,7 @@ public class LaporanKategori extends javax.swing.JPanel {
         return sb.toString();
     }
 
-    /** Cetak / PDF memakai iText (com.lowagie, sudah ada di pom.xml). */
+    /** Cetak / PDF memakai iText (com.lowagie). */
     private void exportPdf() {
         if (model.getRowCount() == 0) {
             JOptionPane.showMessageDialog(this, "Tidak ada data untuk dicetak.");

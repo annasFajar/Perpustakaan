@@ -27,7 +27,7 @@ import koneksi.koneksi;
  * @author ACER
  */
 public class UpdateKondisi extends javax.swing.JPanel {
-// ===== Warna (dari CSS HTML) =====
+    // ===== Warna (dari CSS HTML) =====
     private static final Color NAVBAR    = new Color(11, 11, 101);
     private static final Color BG        = new Color(0xeef0f4);
     private static final Color BORDER    = new Color(0xdee2e6);
@@ -397,17 +397,17 @@ public class UpdateKondisi extends javax.swing.JPanel {
         try {
             Connection conn = koneksi.getConnection();
             model.setRowCount(0);
-            String sql = "SELECT r.kode, b.judul, r.kondisi, r.rak, r.tanggal, r.keterangan "
-                    + "FROM riwayat_kondisi r LEFT JOIN buku b ON b.kode = r.kode "
-                    + "ORDER BY r.id DESC";
+            String sql = "SELECT l.kode_buku, b.judul, l.kondisi, l.rak, l.tgl, l.keterangan "
+                    + "FROM log_kondisi l JOIN buku b ON b.kode = l.kode_buku "
+                    + "ORDER BY l.id_log DESC";
             try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
                 while (rs.next()) {
                     model.addRow(new Object[]{
-                        rs.getString("kode"),
-                        rs.getString("judul") == null ? "-" : rs.getString("judul"),
+                        rs.getString("kode_buku"),
+                        rs.getString("judul"),
                         rs.getString("kondisi"),
                         rs.getString("rak"),
-                        rs.getDate("tanggal").toLocalDate().format(FMT),
+                        rs.getDate("tgl").toLocalDate().format(FMT),
                         rs.getString("keterangan")
                     });
                 }
@@ -419,7 +419,8 @@ public class UpdateKondisi extends javax.swing.JPanel {
 
     /**
      * Simpan update (logika sama dengan saveKond() di HTML):
-     * - Kondisi "Hilang"  : kondisi buku tidak diubah, eksemplar berkurang 1 (minimal 0)
+     * - Kondisi "Hilang"  : kondisi buku tidak diubah, eksemplar berkurang 1 (minimal 0,
+     *                         dan tidak di bawah jumlah yang sedang dipinjam)
      * - Kondisi lain      : kondisi buku diganti
      * - Rak kosong        : tetap memakai rak lama
      * - Selalu menambah baris riwayat; keterangan kosong -> "-"
@@ -434,6 +435,14 @@ public class UpdateKondisi extends javax.swing.JPanel {
         String baru = (String) cbKondisiBaru.getSelectedItem();
         String ket = txtKeterangan.getText().trim();
         if (ket.isEmpty()) ket = "-";
+        if (txtRak.getText().trim().length() > 10) {
+            JOptionPane.showMessageDialog(this, "Lokasi rak maksimal 10 karakter.");
+            return;
+        }
+        if (ket.length() > 200) {
+            JOptionPane.showMessageDialog(this, "Keterangan maksimal 200 karakter.");
+            return;
+        }
 
         Connection conn = null;
         try {
@@ -450,8 +459,24 @@ public class UpdateKondisi extends javax.swing.JPanel {
                 }
             }
 
+            // Buku hilang: eksemplar berkurang 1, tetapi tidak boleh di bawah jumlah yang sedang dipinjam
+            if ("Hilang".equals(baru)) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "SELECT eksemplar, dipinjam FROM v_buku_stok WHERE kode = ?")) {
+                    ps.setString(1, kode);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next() && rs.getInt("eksemplar") - 1 < rs.getInt("dipinjam")) {
+                            conn.rollback();
+                            JOptionPane.showMessageDialog(this,
+                                    "Semua eksemplar sedang dipinjam. Selesaikan pengembalian dulu sebelum menandai hilang.");
+                            return;
+                        }
+                    }
+                }
+            }
+
             String sql = "Hilang".equals(baru)
-                    ? "UPDATE buku SET eks = GREATEST(0, eks - 1), rak = ? WHERE kode = ?"
+                    ? "UPDATE buku SET eksemplar = GREATEST(0, eksemplar - 1), rak = ? WHERE kode = ?"
                     : "UPDATE buku SET kondisi = ?, rak = ? WHERE kode = ?";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 if ("Hilang".equals(baru)) {
@@ -466,7 +491,7 @@ public class UpdateKondisi extends javax.swing.JPanel {
             }
 
             try (PreparedStatement ps = conn.prepareStatement(
-                    "INSERT INTO riwayat_kondisi (kode, kondisi, rak, tanggal, keterangan) VALUES (?,?,?,?,?)")) {
+                    "INSERT INTO log_kondisi (kode_buku, kondisi, rak, tgl, keterangan) VALUES (?,?,?,?,?)")) {
                 ps.setString(1, kode);
                 ps.setString(2, baru);
                 ps.setString(3, rakFinal);

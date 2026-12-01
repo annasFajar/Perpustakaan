@@ -49,12 +49,6 @@ public class LaporanKoleksi extends javax.swing.JPanel {
     private static final Color TEXT_MUTE = new Color(0x495057);
     private static final Color GRAY      = new Color(0x546e7a);
 
-    /**
-     * Ekspresi kolom "Tersedia". Default = jumlah eksemplar.
-     * Ganti dengan subquery tabel peminjaman Anda (lihat NavMasterBuku).
-     */
-    private static final String TERSEDIA_SQL = "b.eks";
-
     private static final String[] HEAD = {"Kode", "Judul", "Pengarang", "Kategori",
         "Eks.", "Tersedia", "Th. masuk", "Kondisi"};
 
@@ -214,14 +208,13 @@ public class LaporanKoleksi extends javax.swing.JPanel {
     public final void loadKoleksi() {
         try {
             Connection conn = koneksi.getConnection();
-            String sql = "SELECT b.kode, b.judul, b.pengarang, b.kategori, b.eks, "
-                    + TERSEDIA_SQL + " AS tersedia, b.masuk, b.kondisi "
-                    + "FROM buku b ORDER BY b.kode ASC";
+            String sql = "SELECT kode, judul, pengarang, kategori, eksemplar, tersedia, "
+                    + "tahun_masuk, kondisi FROM v_laporan_koleksi ORDER BY kode ASC";
             model.setRowCount(0);
             int totalEks = 0;
             try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
                 while (rs.next()) {
-                    int eks = rs.getInt("eks");
+                    int eks = rs.getInt("eksemplar");
                     totalEks += eks;
                     model.addRow(new Object[]{
                         rs.getString("kode"),
@@ -230,7 +223,7 @@ public class LaporanKoleksi extends javax.swing.JPanel {
                         rs.getString("kategori"),
                         eks,
                         rs.getInt("tersedia"),
-                        rs.getInt("masuk"),
+                        rs.getInt("tahun_masuk"),
                         rs.getString("kondisi")
                     });
                 }

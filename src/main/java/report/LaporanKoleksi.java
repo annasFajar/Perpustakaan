@@ -21,9 +21,9 @@ import net.sf.jasperreports.view.JasperViewer;
  *
  * @author ACER
  */
-public class LaporanBulanan {
+public class LaporanKoleksi {
     
-    public LaporanBulanan() {
+    public LaporanKoleksi() {
         // Tampilkan dialog pilih bulan & tahun dulu
         int[] periode = tampilkanDialogPeriode();
         if (periode == null) return; // user klik Cancel
