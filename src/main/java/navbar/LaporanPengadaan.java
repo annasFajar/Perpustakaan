@@ -13,16 +13,19 @@ import java.io.File;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.text.MessageFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Locale;
-import java.util.TreeSet;
+import java.util.Set;
 import javax.swing.*;
 import javax.swing.border.*;
 import javax.swing.table.*;
+import koneksi.koneksi;
 
 public class LaporanPengadaan extends javax.swing.JPanel {
     // ===== Palet warna (dari CSS HTML) =====
@@ -55,12 +58,8 @@ public class LaporanPengadaan extends javax.swing.JPanel {
     private JPanel tableHolder;
     private boolean loading = false;
 
-    /** Semua data pengadaan: {LocalDate tgl, String po, String judul, String penerbit, Integer qty, Double harga} */
-    private final List<Object[]> semuaData = new ArrayList<>();
-
     public LaporanPengadaan() {
         initUI();
-        loadData();
         isiFilter();
         tampilkanLaporan();
     }
@@ -287,9 +286,10 @@ public class LaporanPengadaan extends javax.swing.JPanel {
     //  Logika
     // =====================================================================
     private static String rp(double n) {
-        return String.format(new Locale("id", "ID"), "Rp %,.0f", n);
+        return String.format(Locale.forLanguageTag("id-ID"), "Rp %,.0f", n);
     }
 
+    /** Sama dengan rumus kolom generated di tabel pengadaan. */
     private static int semester(LocalDate d) {
         return d.getMonthValue() >= 7 ? 1 : 2;
     }
@@ -299,38 +299,30 @@ public class LaporanPengadaan extends javax.swing.JPanel {
         return d.getMonthValue() >= 7 ? y + "/" + (y + 1) : (y - 1) + "/" + y;
     }
 
-    /**
-     * TODO: ganti dengan query database, misalnya:
-     *   SELECT p.Tanggal, p.No_PO, b.Judul, s.Nama_Penerbit, d.Qty, d.Harga
-     *   FROM pengadaan p
-     *   JOIN detail_pengadaan d ON d.ID_Pengadaan = p.ID_Pengadaan
-     *   JOIN buku b ON b.Kode_Buku = d.Kode_Buku
-     *   JOIN penerbit s ON s.Kode_Penerbit = p.Kode_Penerbit
-     *   ORDER BY p.Tanggal
-     * lalu isi 'semuaData' per baris hasil.
-     * (Nama tabel/kolom di atas hanya contoh; sesuaikan dengan database Anda.)
-     */
-    private void loadData() {
-        semuaData.clear();
-        semuaData.add(new Object[]{LocalDate.of(2026, 7, 14),  "PO-2026071401", "Laskar Pelangi",         "Gramedia Pustaka", 10, 85000.0});
-        semuaData.add(new Object[]{LocalDate.of(2026, 7, 14),  "PO-2026071401", "Pemrograman Java",       "Gramedia Pustaka", 5,  120000.0});
-        semuaData.add(new Object[]{LocalDate.of(2026, 9, 3),   "PO-2026090301", "Matematika SMA Kelas X", "Erlangga",         20, 95000.0});
-        semuaData.add(new Object[]{LocalDate.of(2026, 10, 21), "PO-2026102101", "Fisika Dasar",           "Erlangga",         8,  150000.0});
-        semuaData.add(new Object[]{LocalDate.of(2026, 2, 10),  "PO-2026021001", "Laskar Pelangi",         "Gramedia Pustaka", 6,  80000.0});
-        semuaData.add(new Object[]{LocalDate.of(2025, 8, 5),   "PO-2025080501", "Fisika Dasar",           "Erlangga",         12, 140000.0});
-    }
-
-    /** Isi pilihan tahun ajaran dari data + tahun ajaran saat ini, pilih periode saat ini. */
+    /** Isi pilihan tahun ajaran dari tabel pengadaan + tahun ajaran saat ini; pilih periode saat ini. */
     private void isiFilter() {
         loading = true;
         LocalDate now = LocalDate.now();
 
-        TreeSet<String> ta = new TreeSet<>(java.util.Collections.reverseOrder());
+        // urut terbaru -> terlama; LinkedHashSet menjaga urutan & membuang duplikat
+        Set<String> ta = new LinkedHashSet<>();
+        String sql = "SELECT DISTINCT tahun_ajaran FROM pengadaan ORDER BY tahun_ajaran DESC";
+        try {
+            Connection conn = koneksi.getConnection();
+            try (PreparedStatement ps = conn.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) ta.add(rs.getString(1));
+            }
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Gagal load tahun ajaran: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+        }
         ta.add(tahunAjaran(now));
-        for (Object[] r : semuaData) ta.add(tahunAjaran((LocalDate) r[0]));
+
+        java.util.List<String> urut = new java.util.ArrayList<>(ta);
+        urut.sort(java.util.Collections.reverseOrder());
 
         cmbTahunAjaran.removeAllItems();
-        for (String s : ta) cmbTahunAjaran.addItem(new Opt(s, s));
+        for (String s : urut) cmbTahunAjaran.addItem(new Opt(s, s));
         selectByValue(cmbTahunAjaran, tahunAjaran(now));
         selectByValue(cmbSemester, String.valueOf(semester(now)));
         loading = false;
@@ -345,6 +337,7 @@ public class LaporanPengadaan extends javax.swing.JPanel {
         }
     }
 
+    /** Ambil data periode terpilih dari view v_laporan_pengadaan. */
     private void tampilkanLaporan() {
         Opt s = (Opt) cmbSemester.getSelectedItem();
         Opt t = (Opt) cmbTahunAjaran.getSelectedItem();
@@ -352,19 +345,45 @@ public class LaporanPengadaan extends javax.swing.JPanel {
         double total = 0;
 
         if (s != null && t != null) {
-            int sem = Integer.parseInt(s.val);
-            for (Object[] r : semuaData) {
-                LocalDate tgl = (LocalDate) r[0];
-                if (semester(tgl) != sem || !tahunAjaran(tgl).equals(t.val)) continue;
-                int q = (Integer) r[4];
-                double h = (Double) r[5];
-                total += q * h;
-                model.addRow(new Object[]{tgl.format(FMT_TGL), r[1], r[2], r[3], q, rp(h), rp(q * h)});
+            String sql = "SELECT tgl_masuk, no_po, judul, penerbit, jumlah, harga_satuan, subtotal "
+                    + "FROM v_laporan_pengadaan "
+                    + "WHERE semester = ? AND tahun_ajaran = ? "
+                    + "ORDER BY tgl_masuk, no_po, judul";
+            try {
+                Connection conn = koneksi.getConnection();
+                try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                    ps.setInt(1, Integer.parseInt(s.val));
+                    ps.setString(2, t.val);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            double sub = rs.getDouble("subtotal");
+                            total += sub;
+                            model.addRow(new Object[]{
+                                rs.getDate("tgl_masuk").toLocalDate().format(FMT_TGL),
+                                rs.getString("no_po"),
+                                rs.getString("judul"),
+                                rs.getString("penerbit"),
+                                rs.getInt("jumlah"),
+                                rp(rs.getDouble("harga_satuan")),
+                                rp(sub)
+                            });
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                JOptionPane.showMessageDialog(this, "Gagal load laporan pengadaan: " + e.getMessage(),
+                        "Error", JOptionPane.ERROR_MESSAGE);
             }
         }
 
         lblFooter.setText("Total pengadaan: " + rp(total));
         ((CardLayout) tableHolder.getLayout()).show(tableHolder, model.getRowCount() == 0 ? "kosong" : "tabel");
+    }
+
+    /** Dipanggil dari luar (mis. saat menu dibuka) agar data selalu terbaru. */
+    public void refresh() {
+        isiFilter();
+        tampilkanLaporan();
     }
 
     // ----- Cetak / PDF -----
@@ -378,7 +397,7 @@ public class LaporanPengadaan extends javax.swing.JPanel {
         try {
             MessageFormat header = new MessageFormat(
                 "Laporan Pengadaan Buku - Semester " + s.val + " " + t.val);
-            MessageFormat footer = new MessageFormat(lblFooter.getText().replace("{", "'{'") + "  |  Halaman {0}");
+            MessageFormat footer = new MessageFormat(lblFooter.getText().replace("'", "''") + "  |  Halaman {0}");
             // Di dialog cetak pilih printer "Microsoft Print to PDF" untuk simpan sebagai PDF
             tblLaporan.print(JTable.PrintMode.FIT_WIDTH, header, footer);
         } catch (java.awt.print.PrinterException ex) {

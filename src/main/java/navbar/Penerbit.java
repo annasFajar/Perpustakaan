@@ -13,6 +13,7 @@ import java.awt.event.*;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.regex.Pattern;
 import javax.swing.*;
 import javax.swing.border.*;
@@ -22,16 +23,18 @@ import javax.swing.table.*;
 import koneksi.koneksi;
 
 public class Penerbit extends javax.swing.JPanel {
-    /* ====== SESUAIKAN DENGAN NAMA TABEL / KOLOM DI DATABASE ANDA ====== */
+ /* ====== SESUAI SKEMA db_perpustakaan.sql ======
+       penerbit(kode_penerbit, nama, kota, telp, email)
+       buku(kode, ..., kode_penerbit, ...)  -> FK ke penerbit            */
     private static final String T_PENERBIT = "penerbit";
-    private static final String C_KODE  = "Kode_Penerbit";
-    private static final String C_NAMA  = "Nama_Penerbit";
-    private static final String C_KOTA  = "Kota";
-    private static final String C_TELP  = "Telepon";
-    private static final String C_EMAIL = "Email";
+    private static final String C_KODE  = "kode_penerbit";
+    private static final String C_NAMA  = "nama";
+    private static final String C_KOTA  = "kota";
+    private static final String C_TELP  = "telp";
+    private static final String C_EMAIL = "email";
     private static final String T_BUKU  = "buku";
-    private static final String C_BUKU_PENERBIT = "Kode_Penerbit";   // FK di tabel buku
-    private static final String C_BUKU_KODE     = "Kode_Buku";
+    private static final String C_BUKU_PENERBIT = "kode_penerbit";   // FK di tabel buku
+    private static final String C_BUKU_KODE     = "kode";            // PK tabel buku
     private static final String PREFIX = "PNB-";
     /* ================================================================== */
 
@@ -63,8 +66,8 @@ public class Penerbit extends javax.swing.JPanel {
 
     public Penerbit() {
         buildUI();
-        resetForm();
         loadPenerbit();
+        resetForm();
     }
 
     /* =====================================================================
@@ -86,7 +89,7 @@ public class Penerbit extends javax.swing.JPanel {
 
     /** Bar atas: judul + breadcrumb */
     private JPanel buildNavbar() {
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 0));
+        JPanel bar = new JPanel(new GridBagLayout());
         bar.setBackground(NAVY);
         bar.setPreferredSize(new Dimension(780, 50));
 
@@ -98,13 +101,11 @@ public class Penerbit extends javax.swing.JPanel {
         crumb.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         crumb.setForeground(new Color(255, 255, 255, 170));
 
-        // wrapper agar vertikal rata tengah
         JPanel box = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         box.setOpaque(false);
         box.add(title);
         box.add(crumb);
 
-        bar.setLayout(new GridBagLayout());
         GridBagConstraints gc = new GridBagConstraints();
         gc.anchor = GridBagConstraints.WEST;
         gc.weightx = 1;
@@ -184,7 +185,7 @@ public class Penerbit extends javax.swing.JPanel {
 
         // pencarian
         txtCari = createField();
-        txtCari.putClientProperty("JTextField.placeholderText", "Cari...");   // aktif bila memakai FlatLaf
+        txtCari.putClientProperty("JTextField.placeholderText", "Cari kode / nama / kota / telepon / email...");
         txtCari.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent e)  { filter(); }
             public void removeUpdate(DocumentEvent e)  { filter(); }
@@ -200,6 +201,9 @@ public class Penerbit extends javax.swing.JPanel {
         model = new DefaultTableModel(new Object[]{
             "Kode", "Nama penerbit", "Kota", "Telepon", "Email", "Judul buku", "Aksi"}, 0) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
+            @Override public Class<?> getColumnClass(int c) {
+                return c == 5 ? Integer.class : String.class;
+            }
         };
         table = new JTable(model);
         styleTable();
@@ -256,7 +260,7 @@ public class Penerbit extends javax.swing.JPanel {
                 super.getTableCellRendererComponent(t, v, sel, false, r, c);
                 setBorder(new EmptyBorder(0, 10, 0, 10));
                 setHorizontalAlignment(c == 5 ? SwingConstants.CENTER : SwingConstants.LEFT);
-                if (c == 0) setFont(F_BOLD); else setFont(F_BASE);
+                setFont(c == 0 ? F_BOLD : F_BASE);
                 return this;
             }
         };
@@ -400,7 +404,7 @@ public class Penerbit extends javax.swing.JPanel {
                 while (rs.next()) {
                     model.addRow(new Object[]{
                         rs.getString(1), rs.getString(2), rs.getString(3),
-                        rs.getString(4), rs.getString(5), rs.getInt("jml"), "Edit"});
+                        nz(rs.getString(4)), nz(rs.getString(5)), rs.getInt("jml"), "Edit"});
                 }
             }
             lblBadge.setText(model.getRowCount() + " data");
@@ -417,7 +421,7 @@ public class Penerbit extends javax.swing.JPanel {
         try {
             Connection conn = koneksi.getConnection();
             try (PreparedStatement ps = conn.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
-                int max = rs.next() ? rs.getInt(1) : 0;
+                int max = rs.next() ? rs.getInt(1) : 0;   // NULL -> 0
                 return String.format("%s%03d", PREFIX, max + 1);
             }
         } catch (Exception e) {
@@ -471,8 +475,16 @@ public class Penerbit extends javax.swing.JPanel {
         String telp  = txtTelp.getText().trim();
         String email = txtEmail.getText().trim();
 
+        // validasi (sesuai batas kolom & NOT NULL di database)
         if (nama.isEmpty()) { showStatus("Lengkapi: Nama penerbit", false); txtNama.requestFocus(); return; }
         if (kota.isEmpty()) { showStatus("Lengkapi: Kota", false); txtKota.requestFocus(); return; }
+        if (nama.length() > 80)  { showStatus("Nama maksimal 80 karakter", false); txtNama.requestFocus(); return; }
+        if (kota.length() > 50)  { showStatus("Kota maksimal 50 karakter", false); txtKota.requestFocus(); return; }
+        if (telp.length() > 20)  { showStatus("Telepon maksimal 20 karakter", false); txtTelp.requestFocus(); return; }
+        if (email.length() > 80) { showStatus("Email maksimal 80 karakter", false); txtEmail.requestFocus(); return; }
+        if (!email.isEmpty() && !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            showStatus("Format email tidak valid", false); txtEmail.requestFocus(); return;
+        }
 
         try {
             Connection conn = koneksi.getConnection();
@@ -484,8 +496,8 @@ public class Penerbit extends javax.swing.JPanel {
                     ps.setString(1, kode);
                     ps.setString(2, nama);
                     ps.setString(3, kota);
-                    ps.setString(4, telp);
-                    ps.setString(5, email);
+                    ps.setString(4, nullIfEmpty(telp));
+                    ps.setString(5, nullIfEmpty(email));
                     ps.executeUpdate();
                 }
             } else {
@@ -494,8 +506,8 @@ public class Penerbit extends javax.swing.JPanel {
                 try (PreparedStatement ps = conn.prepareStatement(sql)) {
                     ps.setString(1, nama);
                     ps.setString(2, kota);
-                    ps.setString(3, telp);
-                    ps.setString(4, email);
+                    ps.setString(3, nullIfEmpty(telp));
+                    ps.setString(4, nullIfEmpty(email));
                     ps.setString(5, editKode);
                     ps.executeUpdate();
                 }
@@ -503,6 +515,9 @@ public class Penerbit extends javax.swing.JPanel {
             loadPenerbit();
             resetForm();
             showStatus("Data tersimpan", true);
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(this, "Gagal menyimpan: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
         } catch (Exception e) {
             JOptionPane.showMessageDialog(this, "Gagal menyimpan: " + e.getMessage(),
                     "Error", JOptionPane.ERROR_MESSAGE);
@@ -520,6 +535,8 @@ public class Penerbit extends javax.swing.JPanel {
     }
 
     private static String nz(String s) { return s == null ? "" : s; }
+
+    private static String nullIfEmpty(String s) { return (s == null || s.isEmpty()) ? null : s; }
 
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {

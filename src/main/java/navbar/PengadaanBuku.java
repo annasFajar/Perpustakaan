@@ -7,6 +7,10 @@ package navbar;
 import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -15,13 +19,14 @@ import java.util.Locale;
 import javax.swing.*;
 import javax.swing.border.*;
 import javax.swing.table.*;
+import koneksi.koneksi;
 /**
  *
  * @author ACER
  */
 public class PengadaanBuku extends javax.swing.JPanel {
 
-   // ===== Palet warna (dari CSS HTML) =====
+     // ===== Palet warna (dari CSS HTML) =====
     private static final Color C_SIDEBAR = new Color(0x1a237e);
     private static final Color C_BG      = new Color(0xeef0f4);
     private static final Color C_BORDER  = new Color(0xdee2e6);
@@ -43,6 +48,11 @@ public class PengadaanBuku extends javax.swing.JPanel {
     private static final Font F_BOLD  = new Font("Segoe UI", Font.BOLD, 12);
     private static final Font F_LABEL = new Font("Segoe UI", Font.BOLD, 11);
 
+    private static final String PREFIX_ID = "PGD-";
+    private static final String PREFIX_PO = "PO-";
+    private static final int    MAX_RIWAYAT = 50;
+    private static final double MAX_HARGA = 9_999_999_999.0;   // DECIMAL(12,2)
+
     // ===== Komponen =====
     private JTextField txtIdPengadaan, txtNoPo, txtTanggal, txtPeriode, txtJumlah, txtHarga;
     private JComboBox<Item> cmbPenerbit, cmbBuku;
@@ -55,12 +65,16 @@ public class PengadaanBuku extends javax.swing.JPanel {
     /** {kodeBuku, judul, qty(Integer), harga(Double)} */
     private final List<Object[]> keranjang = new ArrayList<>();
 
+    private LocalDate tglMasuk = LocalDate.now();
+    private boolean loading = false;   // cegah listener combo saat mengisi data
+
     public PengadaanBuku() {
         initUI();
         loadPenerbit();
         loadBuku();
         refreshHeader();
         refreshKeranjang();
+        loadRiwayat();
     }
 
     // =====================================================================
@@ -138,11 +152,9 @@ public class PengadaanBuku extends javax.swing.JPanel {
         btnTambah = button("+ Tambah ke daftar", B_WARN);
         btnTambah.addActionListener(e -> tambahKeDaftar());
 
-        // Buku dipilih -> penerbit ikut menyesuaikan (seperti di HTML)
-        cmbBuku.addActionListener(e -> {
-            Item b = (Item) cmbBuku.getSelectedItem();
-            if (b != null && b.extra != null) selectByKode(cmbPenerbit, b.extra);
-        });
+        // Penerbit dipilih -> daftar buku difilter sesuai penerbit tsb
+        // (1 transaksi pengadaan = 1 penerbit, sesuai tabel pengadaan)
+        cmbPenerbit.addActionListener(e -> { if (!loading) loadBuku(); });
 
         JPanel body = new JPanel(new GridBagLayout());
         body.setBackground(Color.WHITE);
@@ -170,12 +182,13 @@ public class PengadaanBuku extends javax.swing.JPanel {
         g.insets = new Insets(6, 0, 0, 0);
         body.add(acts, g);
 
-        return card("Form pengadaan buku", body, null);
+        return card("Form pengadaan buku", body);
     }
 
     private JComponent buildHint() {
         JLabel hint = new JLabel("<html><body style='width:270px'>Buku harus sudah terdaftar di <b>Master Buku</b>. "
-                + "Judul baru? Daftarkan dulu di menu Master Buku.</body></html>");
+                + "Judul baru? Daftarkan dulu di menu Master Buku. "
+                + "Satu transaksi hanya untuk satu penerbit.</body></html>");
         hint.setFont(F_BASE);
         hint.setForeground(C_HINT_FG);
         hint.setOpaque(true);
@@ -205,7 +218,6 @@ public class PengadaanBuku extends javax.swing.JPanel {
             }
         };
         tblKeranjang.getColumnModel().getColumn(4).setCellRenderer(hapus);
-        tblKeranjang.setCursor(Cursor.getDefaultCursor());
         tblKeranjang.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) {
                 int row = tblKeranjang.rowAtPoint(e.getPoint());
@@ -248,7 +260,7 @@ public class PengadaanBuku extends javax.swing.JPanel {
         body.add(sp, BorderLayout.CENTER);
         body.add(bottom, BorderLayout.SOUTH);
 
-        return card("Daftar buku yang diadakan", body, null);
+        return card("Daftar buku yang diadakan", body);
     }
 
     // ----- Card kanan bawah: riwayat -----
@@ -257,13 +269,13 @@ public class PengadaanBuku extends javax.swing.JPanel {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
         tblRiwayat = styledTable(mdlRiwayat);
-        return card("Riwayat pengadaan", tableScroll(tblRiwayat, 110), null);
+        return card("Riwayat pengadaan", tableScroll(tblRiwayat, 110));
     }
 
     // =====================================================================
     //  Helper komponen
     // =====================================================================
-    private JPanel card(String title, JComponent body, JComponent unused) {
+    private JPanel card(String title, JComponent body) {
         JPanel p = new JPanel(new BorderLayout());
         p.setBackground(Color.WHITE);
         p.setBorder(new LineBorder(C_BORDER));
@@ -394,46 +406,88 @@ public class PengadaanBuku extends javax.swing.JPanel {
     //  Logika
     // =====================================================================
     private static String rp(double n) {
-        return String.format(new Locale("id", "ID"), "Rp %,.0f", n);
+        return String.format(Locale.forLanguageTag("id-ID"), "Rp %,.0f", n);
+    }
+
+    private static void err(Component parent, String msg, Exception e) {
+        JOptionPane.showMessageDialog(parent, msg + ": " + e.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+    }
+
+    /** ID berikutnya: PGD-001, PGD-002, ... (dihitung dari data di database) */
+    private String nextId(Connection conn) throws Exception {
+        String sql = "SELECT MAX(CAST(SUBSTRING(id_pengadaan, " + (PREFIX_ID.length() + 1)
+                + ") AS UNSIGNED)) FROM pengadaan";
+        try (PreparedStatement ps = conn.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+            int max = rs.next() ? rs.getInt(1) : 0;   // NULL -> 0
+            return String.format("%s%03d", PREFIX_ID, max + 1);
+        }
+    }
+
+    /** No. PO berikutnya: PO-yyyyMMdd + urut 2 digit per hari (mis. PO-2026071001) */
+    private String nextPo(Connection conn, LocalDate t) throws Exception {
+        String prefix = PREFIX_PO + t.format(DateTimeFormatter.ofPattern("yyyyMMdd"));
+        String sql = "SELECT MAX(CAST(SUBSTRING(no_po, " + (prefix.length() + 1)
+                + ") AS UNSIGNED)) FROM pengadaan WHERE no_po LIKE ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, prefix + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                int max = rs.next() ? rs.getInt(1) : 0;
+                return String.format("%s%02d", prefix, max + 1);
+            }
+        }
     }
 
     private void refreshHeader() {
-        LocalDate t = LocalDate.now();
-        String ymd = t.format(DateTimeFormatter.ofPattern("yyyyMMdd"));
+        tglMasuk = LocalDate.now();
+        try {
+            Connection conn = koneksi.getConnection();
+            txtIdPengadaan.setText(nextId(conn));
+            txtNoPo.setText(nextPo(conn, tglMasuk));
+        } catch (Exception e) {
+            txtIdPengadaan.setText(PREFIX_ID + "001");
+            txtNoPo.setText(PREFIX_PO + tglMasuk.format(DateTimeFormatter.ofPattern("yyyyMMdd")) + "01");
+            err(this, "Gagal membuat nomor pengadaan", e);
+        }
+        txtTanggal.setText(tglMasuk.format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
 
-        // TODO: ambil nomor urut terakhir dari database (tabel pengadaan)
-        int urut = mdlRiwayat.getRowCount() + 1;
-        txtIdPengadaan.setText(String.format("PGD-%03d", urut));
-        txtNoPo.setText(String.format("PO-%s%02d", ymd, urut));
-        txtTanggal.setText(t.format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
-
-        int m = t.getMonthValue(), y = t.getYear();
+        // sama dengan kolom generated di tabel: Jul-Des = Semester 1, Jan-Jun = Semester 2
+        int m = tglMasuk.getMonthValue(), y = tglMasuk.getYear();
         int semester = m >= 7 ? 1 : 2;
         String ta = m >= 7 ? y + "/" + (y + 1) : (y - 1) + "/" + y;
         txtPeriode.setText("Semester " + semester + " · " + ta);
     }
 
     private void tambahKeDaftar() {
+        Item pen = (Item) cmbPenerbit.getSelectedItem();
         Item buku = (Item) cmbBuku.getSelectedItem();
+        if (pen == null) {
+            JOptionPane.showMessageDialog(this, "Pilih penerbit terlebih dahulu!");
+            return;
+        }
         if (buku == null) {
-            JOptionPane.showMessageDialog(this, "Pilih buku terlebih dahulu!");
+            JOptionPane.showMessageDialog(this, "Pilih buku terlebih dahulu! (penerbit ini belum punya buku di Master Buku)");
             return;
         }
         int q;
         double h;
         try {
             q = Integer.parseInt(txtJumlah.getText().trim());
-            h = Double.parseDouble(txtHarga.getText().trim());
+            // izinkan input seperti "85.000" atau "Rp 85000"
+            h = Double.parseDouble(txtHarga.getText().replaceAll("[^0-9]", ""));
         } catch (NumberFormatException ex) {
             JOptionPane.showMessageDialog(this, "Jumlah dan harga satuan harus berupa angka!");
             return;
         }
         if (q < 1 || h < 1) {
-            JOptionPane.showMessageDialog(this, "Isi jumlah dan harga satuan");
+            JOptionPane.showMessageDialog(this, "Isi jumlah dan harga satuan (minimal 1)");
+            return;
+        }
+        if (h > MAX_HARGA) {
+            JOptionPane.showMessageDialog(this, "Harga satuan terlalu besar");
             return;
         }
 
-        // Buku yang sama digabung, harga diperbarui (perilaku sama seperti HTML)
+        // Buku yang sama digabung (PK detail_pengadaan = id_pengadaan + kode_buku), harga diperbarui
         boolean ada = false;
         for (Object[] it : keranjang) {
             if (it[0].equals(buku.kode)) {
@@ -463,72 +517,149 @@ public class PengadaanBuku extends javax.swing.JPanel {
         }
         lblTotalEks.setText("Total " + eks + " eks.");
         lblTotalRp.setText(rp(tot));
+
+        // penerbit dikunci selama keranjang berisi (1 pengadaan = 1 penerbit)
+        cmbPenerbit.setEnabled(keranjang.isEmpty());
     }
 
+    /** Simpan ke pengadaan + detail_pengadaan dalam satu transaksi. Stok ditambah oleh trigger. */
     private void simpanPengadaan() {
         if (keranjang.isEmpty()) {
             JOptionPane.showMessageDialog(this, "Tambahkan buku terlebih dahulu");
             return;
         }
         Item pen = (Item) cmbPenerbit.getSelectedItem();
-        int eks = 0;
-        double tot = 0;
-        for (Object[] it : keranjang) {
-            eks += (int) it[2];
-            tot += (int) it[2] * (double) it[3];
+        if (pen == null) {
+            JOptionPane.showMessageDialog(this, "Pilih penerbit terlebih dahulu!");
+            return;
         }
 
-        // TODO: INSERT ke tabel pengadaan + detail_pengadaan,
-        //       lalu UPDATE stok eksemplar di tabel buku (+qty).
+        Connection conn = null;
+        boolean oldAuto = true;
+        try {
+            conn = koneksi.getConnection();
+            oldAuto = conn.getAutoCommit();
+            conn.setAutoCommit(false);
 
-        mdlRiwayat.insertRow(0, new Object[]{
-            txtNoPo.getText(), txtTanggal.getText(),
-            pen == null ? "-" : pen.label, eks, rp(tot)
-        });
+            // hitung ulang di dalam transaksi agar tidak bentrok dengan input lain
+            String id = nextId(conn);
+            String po = nextPo(conn, tglMasuk);
 
-        JOptionPane.showMessageDialog(this, "Pengadaan tersimpan, stok buku bertambah");
-        keranjang.clear();
-        refreshKeranjang();
-        refreshHeader();
-    }
-
-    // =====================================================================
-    //  Data combo (sementara data contoh; ganti dengan query database)
-    // =====================================================================
-    private void loadPenerbit() {
-        // TODO: SELECT Kode_Penerbit, Nama_Penerbit FROM penerbit
-        cmbPenerbit.addItem(new Item("PNB-001", "Gramedia Pustaka", null));
-        cmbPenerbit.addItem(new Item("PNB-002", "Erlangga", null));
-        cmbPenerbit.addItem(new Item("PNB-003", "Balai Pustaka", null));
-        cmbPenerbit.addItem(new Item("PNB-004", "Mizan Pustaka", null));
-    }
-
-    private void loadBuku() {
-        // TODO: SELECT Kode_Buku, Judul, Kode_Penerbit FROM buku
-        cmbBuku.addItem(new Item("BK-001", "Laskar Pelangi", "PNB-001"));
-        cmbBuku.addItem(new Item("BK-002", "Matematika SMA Kelas X", "PNB-002"));
-        cmbBuku.addItem(new Item("BK-003", "Fisika Dasar", "PNB-002"));
-        cmbBuku.addItem(new Item("BK-004", "Pemrograman Java", "PNB-001"));
-    }
-
-    private void selectByKode(JComboBox<Item> cb, String kode) {
-        for (int i = 0; i < cb.getItemCount(); i++) {
-            if (cb.getItemAt(i).kode.equals(kode)) {
-                cb.setSelectedIndex(i);
-                return;
+            // id_petugas tidak diisi -> memakai DEFAULT 1 dari tabel
+            String sqlH = "INSERT INTO pengadaan (id_pengadaan, no_po, tgl_masuk, kode_penerbit) VALUES (?,?,?,?)";
+            try (PreparedStatement ps = conn.prepareStatement(sqlH)) {
+                ps.setString(1, id);
+                ps.setString(2, po);
+                ps.setDate(3, Date.valueOf(tglMasuk));
+                ps.setString(4, pen.kode);
+                ps.executeUpdate();
             }
+
+            String sqlD = "INSERT INTO detail_pengadaan (id_pengadaan, kode_buku, jumlah, harga_satuan) VALUES (?,?,?,?)";
+            try (PreparedStatement ps = conn.prepareStatement(sqlD)) {
+                for (Object[] it : keranjang) {
+                    ps.setString(1, id);
+                    ps.setString(2, (String) it[0]);
+                    ps.setInt(3, (int) it[2]);
+                    ps.setBigDecimal(4, java.math.BigDecimal.valueOf((double) it[3]));
+                    ps.addBatch();
+                }
+                ps.executeBatch();   // trigger trg_dpgd_ai menambah buku.eksemplar
+            }
+
+            conn.commit();
+
+            JOptionPane.showMessageDialog(this, "Pengadaan " + po + " tersimpan, stok buku bertambah");
+            keranjang.clear();
+            refreshKeranjang();
+            refreshHeader();
+            loadRiwayat();
+        } catch (Exception e) {
+            try { if (conn != null) conn.rollback(); } catch (Exception ignore) { }
+            err(this, "Gagal menyimpan pengadaan", e);
+        } finally {
+            try { if (conn != null) conn.setAutoCommit(oldAuto); } catch (Exception ignore) { }
         }
     }
 
-    /** Item combo: kode + nama. Untuk buku, 'extra' = kode penerbit. */
-    private static class Item {
-        final String kode, judul, label, extra;
+    // =====================================================================
+    //  Data dari database
+    // =====================================================================
 
-        Item(String kode, String judul, String extra) {
+    /** SELECT kode_penerbit, nama FROM penerbit */
+    private void loadPenerbit() {
+        loading = true;
+        try {
+            cmbPenerbit.removeAllItems();
+            Connection conn = koneksi.getConnection();
+            String sql = "SELECT kode_penerbit, nama FROM penerbit ORDER BY kode_penerbit";
+            try (PreparedStatement ps = conn.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) cmbPenerbit.addItem(new Item(rs.getString(1), rs.getString(2), false));
+            }
+        } catch (Exception e) {
+            err(this, "Gagal load penerbit", e);
+        } finally {
+            loading = false;
+        }
+    }
+
+    /** SELECT kode, judul FROM buku WHERE kode_penerbit = <penerbit terpilih> */
+    private void loadBuku() {
+        cmbBuku.removeAllItems();
+        Item pen = (Item) cmbPenerbit.getSelectedItem();
+        if (pen == null) return;
+        String sql = "SELECT kode, judul FROM buku WHERE kode_penerbit = ? ORDER BY judul";
+        try {
+            Connection conn = koneksi.getConnection();
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, pen.kode);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) cmbBuku.addItem(new Item(rs.getString(1), rs.getString(2), true));
+                }
+            }
+        } catch (Exception e) {
+            err(this, "Gagal load buku", e);
+        }
+    }
+
+    /** Riwayat: ringkasan per pengadaan (jumlah eksemplar & total nilai) */
+    private void loadRiwayat() {
+        String sql = "SELECT g.no_po, g.tgl_masuk, p.nama, "
+                + "SUM(d.jumlah) AS eks, SUM(d.jumlah * d.harga_satuan) AS total "
+                + "FROM pengadaan g "
+                + "JOIN penerbit p ON p.kode_penerbit = g.kode_penerbit "
+                + "JOIN detail_pengadaan d ON d.id_pengadaan = g.id_pengadaan "
+                + "GROUP BY g.id_pengadaan, g.no_po, g.tgl_masuk, p.nama "
+                + "ORDER BY g.tgl_masuk DESC, g.id_pengadaan DESC "
+                + "LIMIT " + MAX_RIWAYAT;
+        try {
+            Connection conn = koneksi.getConnection();
+            try (PreparedStatement ps = conn.prepareStatement(sql); ResultSet rs = ps.executeQuery()) {
+                mdlRiwayat.setRowCount(0);
+                DateTimeFormatter df = DateTimeFormatter.ofPattern("dd-MM-yyyy");
+                while (rs.next()) {
+                    mdlRiwayat.addRow(new Object[]{
+                        rs.getString(1),
+                        rs.getDate(2).toLocalDate().format(df),
+                        rs.getString(3),
+                        rs.getInt(4),
+                        rp(rs.getDouble(5))
+                    });
+                }
+            }
+        } catch (Exception e) {
+            err(this, "Gagal load riwayat pengadaan", e);
+        }
+    }
+
+    /** Item combo: kode + nama. */
+    private static class Item {
+        final String kode, judul, label;
+
+        Item(String kode, String judul, boolean tampilKode) {
             this.kode = kode;
             this.judul = judul;
-            this.extra = extra;
-            this.label = extra == null ? judul : kode + " – " + judul;
+            this.label = tampilKode ? kode + " – " + judul : judul;
         }
 
         @Override public String toString() { return label; }

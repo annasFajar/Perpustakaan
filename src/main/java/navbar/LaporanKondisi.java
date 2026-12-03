@@ -129,7 +129,7 @@ public class LaporanKondisi extends javax.swing.JPanel {
         sp.getViewport().setBackground(Color.WHITE);
 
         // ---- Footer total ----
-        lblFooter = new JLabel("Baik 0 · Rusak ringan 0 · Rusak berat 0");
+        lblFooter = new JLabel("Baik 0 · Rusak ringan 0 · Rusak berat 0 · Hilang 0");
         lblFooter.setFont(new Font("Segoe UI", Font.BOLD, 12));
 
         JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
@@ -203,39 +203,43 @@ public class LaporanKondisi extends javax.swing.JPanel {
     // =====================================================================
     //  DATA
     // =====================================================================
-    /** Tindak lanjut otomatis berdasarkan kondisi (sama dengan HTML). */
-    private String tindakLanjut(String kondisi) {
-        if ("Rusak ringan".equals(kondisi)) return "Ajukan perbaikan";
-        if ("Rusak berat".equals(kondisi)) return "Ajukan penggantian";
-        return "-";
-    }
-
+    /**
+     * Muat laporan dari view v_laporan_kondisi.
+     * Tindak lanjut sudah dihitung di view:
+     *   Rusak ringan -> Ajukan perbaikan, Rusak berat -> Ajukan penggantian, lainnya -> "-"
+     * Urutan: berdasarkan kode buku.
+     */
     public final void loadKondisi() {
+        String sql = "SELECT kode, judul, eksemplar, kondisi, rak, tindak_lanjut "
+                + "FROM v_laporan_kondisi "
+                + "ORDER BY kode ASC";
         try {
             Connection conn = koneksi.getConnection();
-            String sql = "SELECT kode, judul, eks, kondisi, rak FROM buku ORDER BY kode ASC";
             model.setRowCount(0);
-            int baik = 0, ringan = 0, berat = 0; // jumlah eksemplar per kondisi
+            int baik = 0, ringan = 0, berat = 0, hilang = 0; // jumlah eksemplar per kondisi
             try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
                 while (rs.next()) {
-                    int eks = rs.getInt("eks");
+                    int eks = rs.getInt("eksemplar");
                     String kondisi = rs.getString("kondisi");
                     if ("Baik".equals(kondisi)) baik += eks;
                     else if ("Rusak ringan".equals(kondisi)) ringan += eks;
                     else if ("Rusak berat".equals(kondisi)) berat += eks;
+                    else if ("Hilang".equals(kondisi)) hilang += eks;
                     model.addRow(new Object[]{
                         rs.getString("kode"),
                         rs.getString("judul"),
                         eks,
                         kondisi,
                         rs.getString("rak"),
-                        tindakLanjut(kondisi)
+                        rs.getString("tindak_lanjut")
                     });
                 }
             }
-            lblFooter.setText("Baik " + baik + " · Rusak ringan " + ringan + " · Rusak berat " + berat);
+            lblFooter.setText("Baik " + baik + " · Rusak ringan " + ringan
+                    + " · Rusak berat " + berat + " · Hilang " + hilang);
         } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, "Gagal load laporan kondisi: " + e.getMessage());
+            JOptionPane.showMessageDialog(this, "Gagal load laporan kondisi: " + e.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 
