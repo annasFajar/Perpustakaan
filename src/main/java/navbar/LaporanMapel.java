@@ -19,7 +19,14 @@ import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
-import java.awt.print.PrinterException;
+import java.io.InputStream;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import net.sf.jasperreports.engine.*;
+import net.sf.jasperreports.view.JasperViewer;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -29,7 +36,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.text.MessageFormat;
+
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.JButton;
@@ -51,6 +58,8 @@ public class LaporanMapel extends javax.swing.JPanel {
         "SELECT mapel, judul, kelas, eksemplar, kondisi " +
         "FROM v_laporan_mapel ORDER BY mapel ASC, judul ASC";
 
+    private static final String JRXML_PATH = "/report/LaporanMapel.jrxml";
+private JasperReport compiledReport;   
     /* Warna (diambil dari CSS HTML) */
     private static final Color BG_PAGE   = new Color(0xEE, 0xF0, 0xF4);
     private static final Color BORDER    = new Color(0xDE, 0xE2, 0xE6);
@@ -249,15 +258,26 @@ public class LaporanMapel extends javax.swing.JPanel {
 
     /** Cetak lewat dialog printer; pilih "Microsoft Print to PDF" untuk menyimpan PDF. */
     private void cetak() {
-        try {
-            tabel.print(JTable.PrintMode.FIT_WIDTH,
-                new MessageFormat("Laporan buku per mata pelajaran"),
-                new MessageFormat("Halaman {0}"));
-        } catch (PrinterException ex) {
-            JOptionPane.showMessageDialog(this, "Gagal mencetak: " + ex.getMessage());
+    try {
+        if (compiledReport == null) {
+            try (InputStream in = LaporanMapel.class.getResourceAsStream(JRXML_PATH)) {
+                if (in == null) throw new IOException("Template tidak ditemukan: " + JRXML_PATH);
+                compiledReport = JasperCompileManager.compileReport(in);
+            }
         }
-    }
 
+        LocalDate now = LocalDate.now();
+        Map<String, Object> p = new HashMap<>();
+        p.put("P_TANGGAL_CETAK",
+              now.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.of("id", "ID"))));
+        // parameter lain (P_SEKOLAH, P_KEPALA, dst.) memakai nilai default di jrxml
+
+        JasperPrint jp = JasperFillManager.fillReport(compiledReport, p, koneksi.getConnection());
+        new JasperViewer(jp, false).setVisible(true);
+    } catch (Exception ex) {
+        JOptionPane.showMessageDialog(this, "Gagal membuat laporan: " + ex.getMessage());
+    }
+}
     private void exportCsv() {
         JFileChooser fc = new JFileChooser();
         fc.setSelectedFile(new File("mapel_perpustakaan.csv"));

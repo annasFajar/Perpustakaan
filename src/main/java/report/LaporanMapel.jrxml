@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Laporan Buku per Mata Pelajaran. Letakkan di src/main/java/report/LaporanMapel.jrxml
+     Dipanggil dari navbar.LaporanMapel (tombol Cetak / PDF). Sumber data: tabel buku + mapel. -->
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
+	name="LaporanMapel" language="java" pageWidth="595" pageHeight="842" columnWidth="535"
+	leftMargin="30" rightMargin="30" topMargin="28" bottomMargin="28" whenNoDataType="NoPages">
+	<style name="base" isDefault="true" forecolor="#212529" fontName="SansSerif" fontSize="8" pdfFontName="Helvetica" pdfEncoding="Cp1252" isPdfEmbedded="false"/>
+	<style name="bold" style="base" isBold="true" pdfFontName="Helvetica-Bold"/>
+	<style name="serifBold" style="base" isBold="true" fontName="Serif" pdfFontName="Times-Bold"/>
+	<style name="zebra" mode="Opaque" backcolor="#FFFFFF">
+		<conditionalStyle>
+			<conditionExpression><![CDATA[$V{REPORT_COUNT}.intValue() % 2 == 0]]></conditionExpression>
+			<style backcolor="#F5F6FB"/>
+		</conditionalStyle>
+	</style>
+	<style name="kondBg" mode="Opaque" backcolor="#DBEAFE">
+		<conditionalStyle><conditionExpression><![CDATA["Baik".equals($F{kondisi})]]></conditionExpression><style backcolor="#D1FAE5"/></conditionalStyle>
+		<conditionalStyle><conditionExpression><![CDATA["Rusak ringan".equals($F{kondisi})]]></conditionExpression><style backcolor="#FEF3C7"/></conditionalStyle>
+		<conditionalStyle><conditionExpression><![CDATA["Rusak berat".equals($F{kondisi})]]></conditionExpression><style backcolor="#FEE2E2"/></conditionalStyle>
+		<conditionalStyle><conditionExpression><![CDATA["Hilang".equals($F{kondisi})]]></conditionExpression><style backcolor="#FEE2E2"/></conditionalStyle>
+	</style>
+	<style name="kondFg" style="bold" forecolor="#1E3A8A">
+		<conditionalStyle><conditionExpression><![CDATA["Baik".equals($F{kondisi})]]></conditionExpression><style forecolor="#065F46"/></conditionalStyle>
+		<conditionalStyle><conditionExpression><![CDATA["Rusak ringan".equals($F{kondisi})]]></conditionExpression><style forecolor="#78350F"/></conditionalStyle>
+		<conditionalStyle><conditionExpression><![CDATA["Rusak berat".equals($F{kondisi})]]></conditionExpression><style forecolor="#7F1D1D"/></conditionalStyle>
+		<conditionalStyle><conditionExpression><![CDATA["Hilang".equals($F{kondisi})]]></conditionExpression><style forecolor="#7F1D1D"/></conditionalStyle>
+	</style>
+	<parameter name="P_SEKOLAH" class="java.lang.String">
+		<defaultValueExpression><![CDATA["SMA Negeri 1 Contoh"]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_SINGKATAN" class="java.lang.String">
+		<defaultValueExpression><![CDATA["SMA N1"]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_ALAMAT" class="java.lang.String">
+		<defaultValueExpression><![CDATA["Jl. Raya Jatiwaringin No.8 Jaticempaka Pondok Gede Bekasi"]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_TELP" class="java.lang.String">
+		<defaultValueExpression><![CDATA["(021) 000-0001"]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_EMAIL" class="java.lang.String">
+		<defaultValueExpression><![CDATA["perpustakaan@sman1.sch.id"]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_SEMESTER" class="java.lang.String">
+		<defaultValueExpression><![CDATA["Semester 1"]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_RENTANG" class="java.lang.String">
+		<defaultValueExpression><![CDATA["Juli — Desember 2026"]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_TAHUN_AJARAN" class="java.lang.String">
+		<defaultValueExpression><![CDATA["2026/2027"]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_FILTER_KELAS" class="java.lang.String">
+		<defaultValueExpression><![CDATA["Semua kelas (X, XI, XII)"]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_TGL_CETAK" class="java.lang.String">
+		<defaultValueExpression><![CDATA["3 Desember 2026"]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_KEPSEK" class="java.lang.String">
+		<defaultValueExpression><![CDATA["Fadlan Jani, S.T."]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_KEPSEK_NIP" class="java.lang.String">
+		<defaultValueExpression><![CDATA["196801012005011001"]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_PETUGAS" class="java.lang.String">
+		<defaultValueExpression><![CDATA["Bahari Nur, S.Pd"]]></defaultValueExpression>
+	</parameter>
+	<parameter name="P_PETUGAS_NIP" class="java.lang.String">
+		<defaultValueExpression><![CDATA["198503152010012002"]]></defaultValueExpression>
+	</parameter>
+	<queryString language="SQL"><![CDATA[SELECT m.nama AS mapel, b.judul, b.kelas, b.eksemplar, b.kondisi,
+       (SELECT COUNT(DISTINCT id_mapel) FROM buku)                       AS tot_mapel,
+       (SELECT COUNT(*) FROM buku)                                       AS tot_judul,
+       (SELECT CAST(COALESCE(SUM(eksemplar), 0) AS SIGNED) FROM buku)    AS tot_eks
+FROM buku b JOIN mapel m ON m.id_mapel = b.id_mapel
+ORDER BY m.nama ASC, b.kode ASC]]></queryString>
+	<field name="mapel" class="java.lang.String"/>
+	<field name="judul" class="java.lang.String"/>
+	<field name="kelas" class="java.lang.String"/>
+	<field name="eksemplar" class="java.lang.Integer"/>
+	<field name="kondisi" class="java.lang.String"/>
+	<field name="tot_mapel" class="java.lang.Long"/>
+	<field name="tot_judul" class="java.lang.Long"/>
+	<field name="tot_eks" class="java.lang.Long"/>
+	<variable name="V_JUDUL" class="java.lang.Integer" calculation="Count"><variableExpression><![CDATA[$F{judul}]]></variableExpression></variable>
+	<variable name="V_EKS" class="java.lang.Integer" calculation="Sum"><variableExpression><![CDATA[$F{eksemplar}]]></variableExpression></variable>
+	<title>
+		<band height="208" splitType="Stretch">
+			<ellipse><reportElement mode="Opaque" x="0" y="4" width="42" height="42" backcolor="#5C6BC0"/><graphicElement><pen lineWidth="0"/></graphicElement></ellipse>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="0" y="4" width="42" height="42" forecolor="#FFFFFF"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="10"/></textElement><textFieldExpression><![CDATA[$P{P_SINGKATAN}.replace(" ", "\n")]]></textFieldExpression></textField>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="54" y="6" width="481" height="20"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="13"/></textElement><textFieldExpression><![CDATA[$P{P_SEKOLAH}]]></textFieldExpression></textField>
+			<textField isBlankWhenNull="true"><reportElement style="base" x="54" y="28" width="481" height="14" forecolor="#6B7280"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA[$P{P_ALAMAT} + "  ·  Telp. " + $P{P_TELP} + "  ·  " + $P{P_EMAIL}]]></textFieldExpression></textField>
+			<line><reportElement x="0" y="52" width="535" height="0" forecolor="#5C6BC0"/><graphicElement><pen lineWidth="2" lineStyle="Solid" lineColor="#5C6BC0"/></graphicElement></line>
+			<staticText><reportElement style="serifBold" x="0" y="62" width="535" height="22"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="15"/></textElement><text><![CDATA[LAPORAN BUKU PER MATA PELAJARAN]]></text></staticText>
+			<textField isBlankWhenNull="true"><reportElement style="base" x="0" y="85" width="535" height="14" forecolor="#6B7280"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="8"/></textElement><textFieldExpression><![CDATA[$P{P_SEMESTER} + " (" + $P{P_RENTANG} + ")  ·  Tahun Ajaran " + $P{P_TAHUN_AJARAN}]]></textFieldExpression></textField>
+			<line><reportElement x="0" y="106" width="535" height="0" forecolor="#E5E7EB"/><graphicElement><pen lineWidth="0.5" lineStyle="Solid" lineColor="#E5E7EB"/></graphicElement></line>
+			<staticText><reportElement style="base" x="0" y="114" width="178" height="10" forecolor="#5C6BC0"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="7"/></textElement><text><![CDATA[MATA PELAJARAN]]></text></staticText>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="0" y="125" width="178" height="22" forecolor="#5C6BC0"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="18"/></textElement><textFieldExpression><![CDATA[String.valueOf($F{tot_mapel})]]></textFieldExpression></textField>
+			<staticText><reportElement style="base" x="0" y="148" width="178" height="10" forecolor="#6B7280"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="7"/></textElement><text><![CDATA[mapel]]></text></staticText>
+			<staticText><reportElement style="base" x="178" y="114" width="179" height="10" forecolor="#5C6BC0"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="7"/></textElement><text><![CDATA[TOTAL JUDUL]]></text></staticText>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="178" y="125" width="179" height="22" forecolor="#5C6BC0"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="18"/></textElement><textFieldExpression><![CDATA[String.valueOf($F{tot_judul})]]></textFieldExpression></textField>
+			<staticText><reportElement style="base" x="178" y="148" width="179" height="10" forecolor="#6B7280"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="7"/></textElement><text><![CDATA[judul buku]]></text></staticText>
+			<staticText><reportElement style="base" x="357" y="114" width="178" height="10" forecolor="#5C6BC0"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="7"/></textElement><text><![CDATA[TOTAL EKSEMPLAR]]></text></staticText>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="357" y="125" width="178" height="22" forecolor="#5C6BC0"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="18"/></textElement><textFieldExpression><![CDATA[String.valueOf($F{tot_eks})]]></textFieldExpression></textField>
+			<staticText><reportElement style="base" x="357" y="148" width="178" height="10" forecolor="#6B7280"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="7"/></textElement><text><![CDATA[eksemplar]]></text></staticText>
+			<line><reportElement x="178" y="110" width="0" height="50" forecolor="#E5E7EB"/><graphicElement><pen lineWidth="0.5" lineStyle="Solid" lineColor="#E5E7EB"/></graphicElement></line>
+			<line><reportElement x="357" y="110" width="0" height="50" forecolor="#E5E7EB"/><graphicElement><pen lineWidth="0.5" lineStyle="Solid" lineColor="#E5E7EB"/></graphicElement></line>
+			<line><reportElement x="0" y="164" width="535" height="0" forecolor="#E5E7EB"/><graphicElement><pen lineWidth="0.5" lineStyle="Solid" lineColor="#E5E7EB"/></graphicElement></line>
+			<rectangle><reportElement mode="Opaque" x="0" y="165" width="267" height="38" backcolor="#F5F6FB"/><graphicElement><pen lineWidth="0"/></graphicElement></rectangle>
+			<staticText><reportElement style="base" x="10" y="170" width="75" height="14" forecolor="#5C6BC0"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement><text><![CDATA[Semester]]></text></staticText>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="85" y="170" width="170" height="14"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA[$P{P_SEMESTER}]]></textFieldExpression></textField>
+			<staticText><reportElement style="base" x="10" y="187" width="75" height="14" forecolor="#5C6BC0"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement><text><![CDATA[Filter kelas]]></text></staticText>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="85" y="187" width="170" height="14"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA[$P{P_FILTER_KELAS}]]></textFieldExpression></textField>
+			<staticText><reportElement style="base" x="278" y="170" width="75" height="14" forecolor="#5C6BC0"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement><text><![CDATA[Tahun Ajaran]]></text></staticText>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="355" y="170" width="180" height="14"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA[$P{P_TAHUN_AJARAN}]]></textFieldExpression></textField>
+			<staticText><reportElement style="base" x="278" y="187" width="75" height="14" forecolor="#5C6BC0"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement><text><![CDATA[Tanggal cetak]]></text></staticText>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="355" y="187" width="180" height="14"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA[$P{P_TGL_CETAK}]]></textFieldExpression></textField>
+			<line><reportElement x="0" y="206" width="535" height="0" forecolor="#E5E7EB"/><graphicElement><pen lineWidth="0.5" lineStyle="Solid" lineColor="#E5E7EB"/></graphicElement></line>
+		</band>
+	</title>
+	<columnHeader>
+		<band height="22" splitType="Prevent">
+			<rectangle><reportElement mode="Opaque" x="0" y="0" width="535" height="22" backcolor="#5C6BC0"/><graphicElement><pen lineWidth="0"/></graphicElement></rectangle>
+			<staticText><reportElement style="bold" x="8" y="0" width="120" height="22" forecolor="#FFFFFF"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement><text><![CDATA[Mata Pelajaran]]></text></staticText>
+			<staticText><reportElement style="bold" x="134" y="0" width="192" height="22" forecolor="#FFFFFF"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement><text><![CDATA[Judul Buku]]></text></staticText>
+			<staticText><reportElement style="bold" x="330" y="0" width="55" height="22" forecolor="#FFFFFF"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement><text><![CDATA[Kelas]]></text></staticText>
+			<staticText><reportElement style="bold" x="391" y="0" width="40" height="22" forecolor="#FFFFFF"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement><text><![CDATA[Eks.]]></text></staticText>
+			<staticText><reportElement style="bold" x="439" y="0" width="90" height="22" forecolor="#FFFFFF"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8"/></textElement><text><![CDATA[Kondisi]]></text></staticText>
+		</band>
+	</columnHeader>
+	<detail>
+		<band height="22" splitType="Prevent">
+			<rectangle><reportElement style="zebra" mode="Opaque" x="0" y="0" width="535" height="22"/><graphicElement><pen lineWidth="0"/></graphicElement></rectangle>
+			<rectangle radius="7"><reportElement mode="Opaque" x="8" y="4" width="104" height="14" backcolor="#DBEAFE"/><graphicElement><pen lineWidth="0"/></graphicElement></rectangle>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="8" y="4" width="104" height="14" forecolor="#1E3A8A"/><box leftPadding="7"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA[$F{mapel}]]></textFieldExpression></textField>
+			<textField isBlankWhenNull="true"><reportElement style="base" x="134" y="0" width="192" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA[$F{judul}]]></textFieldExpression></textField>
+			<textField isBlankWhenNull="true"><reportElement style="base" x="330" y="0" width="55" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA[$F{kelas}]]></textFieldExpression></textField>
+			<textField isBlankWhenNull="true"><reportElement style="base" x="391" y="0" width="40" height="22"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA[String.valueOf($F{eksemplar})]]></textFieldExpression></textField>
+			<rectangle radius="7"><reportElement style="kondBg" mode="Opaque" x="439" y="4" width="66" height="14"/><graphicElement><pen lineWidth="0"/></graphicElement></rectangle>
+			<textField isBlankWhenNull="true"><reportElement style="kondFg" x="439" y="4" width="66" height="14"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA[$F{kondisi}]]></textFieldExpression></textField>
+			<line><reportElement x="0" y="21" width="535" height="0" forecolor="#E5E7EB"/><graphicElement><pen lineWidth="0.5" lineStyle="Solid" lineColor="#E5E7EB"/></graphicElement></line>
+		</band>
+	</detail>
+	<pageFooter>
+		<band height="24" splitType="Prevent">
+			<rectangle><reportElement mode="Opaque" x="0" y="2" width="535" height="22" backcolor="#5C6BC0"/><graphicElement><pen lineWidth="0"/></graphicElement></rectangle>
+			<textField isBlankWhenNull="true"><reportElement style="base" x="10" y="2" width="360" height="22" forecolor="#FFFFFF"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA["Sistem Informasi Perpustakaan  ·  " + $P{P_SEKOLAH}]]></textFieldExpression></textField>
+			<textField isBlankWhenNull="true"><reportElement style="base" x="400" y="2" width="110" height="22" forecolor="#FFFFFF"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA["Halaman " + $V{PAGE_NUMBER} + " dari"]]></textFieldExpression></textField>
+			<textField evaluationTime="Report" isBlankWhenNull="true"><reportElement style="base" x="510" y="2" width="25" height="22" forecolor="#FFFFFF"/><box leftPadding="3"/><textElement textAlignment="Left" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA[String.valueOf($V{PAGE_NUMBER})]]></textFieldExpression></textField>
+		</band>
+	</pageFooter>
+	<summary>
+		<band height="140" splitType="Prevent">
+			<line><reportElement x="0" y="0" width="535" height="0" forecolor="#5C6BC0"/><graphicElement><pen lineWidth="1.5" lineStyle="Solid" lineColor="#5C6BC0"/></graphicElement></line>
+			<rectangle><reportElement mode="Opaque" x="0" y="1" width="535" height="26" backcolor="#EEF0FA"/><graphicElement><pen lineWidth="0"/></graphicElement></rectangle>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="290" y="1" width="110" height="26"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA[$V{V_JUDUL} + " judul buku"]]></textFieldExpression></textField>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="405" y="1" width="125" height="26"/><textElement textAlignment="Right" verticalAlignment="Middle"><font size="8.5"/></textElement><textFieldExpression><![CDATA["Total: " + $V{V_EKS} + " eksemplar"]]></textFieldExpression></textField>
+			<staticText><reportElement style="base" x="0" y="44" width="267" height="24" forecolor="#5C6BC0"/><textElement textAlignment="Center" verticalAlignment="Bottom"><font size="7.5"/></textElement><text><![CDATA[Mengetahui,
+Kepala Sekolah]]></text></staticText>
+			<staticText><reportElement style="base" x="268" y="44" width="267" height="24" forecolor="#5C6BC0"/><textElement textAlignment="Center" verticalAlignment="Bottom"><font size="7.5"/></textElement><text><![CDATA[Petugas Perpustakaan]]></text></staticText>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="0" y="106" width="267" height="14"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="9"/></textElement><textFieldExpression><![CDATA[$P{P_KEPSEK}]]></textFieldExpression></textField>
+			<textField isBlankWhenNull="true"><reportElement style="base" x="0" y="121" width="267" height="12" forecolor="#6B7280"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA["NIP. " + $P{P_KEPSEK_NIP}]]></textFieldExpression></textField>
+			<textField isBlankWhenNull="true"><reportElement style="bold" x="268" y="106" width="267" height="14"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="9"/></textElement><textFieldExpression><![CDATA[$P{P_PETUGAS}]]></textFieldExpression></textField>
+			<textField isBlankWhenNull="true"><reportElement style="base" x="268" y="121" width="267" height="12" forecolor="#6B7280"/><textElement textAlignment="Center" verticalAlignment="Middle"><font size="7.5"/></textElement><textFieldExpression><![CDATA["NIP. " + $P{P_PETUGAS_NIP}]]></textFieldExpression></textField>
+		</band>
+	</summary>
+</jasperReport>
