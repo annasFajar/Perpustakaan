@@ -1,0 +1,473 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jasperReport xmlns="http://jasperreports.sourceforge.net/jasperreports"
+              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+              xsi:schemaLocation="http://jasperreports.sourceforge.net/jasperreports http://jasperreports.sourceforge.net/xsd/jasperreport.xsd"
+              name="LaporanKondisi" language="java" pageWidth="595" pageHeight="842"
+              columnWidth="535" leftMargin="30" rightMargin="30" topMargin="20" bottomMargin="20"
+              whenNoDataType="NoDataSection">
+
+    <!-- ============ STYLE: badge kondisi (warna sesuai nilai kondisi) ============ -->
+    <style name="Badge" mode="Opaque" forecolor="#424242" backcolor="#E0E0E0" fontName="SansSerif" fontSize="8" isBold="true">
+        <conditionalStyle>
+            <conditionExpression><![CDATA["Baik".equals($F{kondisi})]]></conditionExpression>
+            <style mode="Opaque" forecolor="#1E7B3A" backcolor="#E3F4E8"/>
+        </conditionalStyle>
+        <conditionalStyle>
+            <conditionExpression><![CDATA["Rusak ringan".equals($F{kondisi})]]></conditionExpression>
+            <style mode="Opaque" forecolor="#8A5A00" backcolor="#FFF1CC"/>
+        </conditionalStyle>
+        <conditionalStyle>
+            <conditionExpression><![CDATA["Rusak berat".equals($F{kondisi})]]></conditionExpression>
+            <style mode="Opaque" forecolor="#B3261E" backcolor="#FDE3E3"/>
+        </conditionalStyle>
+    </style>
+
+    <!-- ============ PARAMETER (dikirim dari LaporanKondisi.java) ============ -->
+    <parameter name="SEKOLAH"       class="java.lang.String"><defaultValueExpression><![CDATA["SMA Negeri 1 Contoh"]]></defaultValueExpression></parameter>
+    <parameter name="ALAMAT"        class="java.lang.String"><defaultValueExpression><![CDATA["-"]]></defaultValueExpression></parameter>
+    <parameter name="TELEPON"       class="java.lang.String"><defaultValueExpression><![CDATA["-"]]></defaultValueExpression></parameter>
+    <parameter name="EMAIL"         class="java.lang.String"><defaultValueExpression><![CDATA["-"]]></defaultValueExpression></parameter>
+    <parameter name="TAHUN_AJARAN"  class="java.lang.String"><defaultValueExpression><![CDATA["-"]]></defaultValueExpression></parameter>
+    <parameter name="SEMESTER"      class="java.lang.String"><defaultValueExpression><![CDATA["-"]]></defaultValueExpression></parameter>
+    <parameter name="TANGGAL"       class="java.lang.String"><defaultValueExpression><![CDATA["-"]]></defaultValueExpression></parameter>
+    <parameter name="KEPALA_NAMA"   class="java.lang.String"><defaultValueExpression><![CDATA["-"]]></defaultValueExpression></parameter>
+    <parameter name="KEPALA_NIP"    class="java.lang.String"><defaultValueExpression><![CDATA["-"]]></defaultValueExpression></parameter>
+    <parameter name="PETUGAS_NAMA"  class="java.lang.String"><defaultValueExpression><![CDATA["-"]]></defaultValueExpression></parameter>
+    <parameter name="PETUGAS_NIP"   class="java.lang.String"><defaultValueExpression><![CDATA["-"]]></defaultValueExpression></parameter>
+
+    <!-- ============ QUERY: sama persis dengan loadKondisi() di Java ============ -->
+    <queryString language="SQL">
+        <![CDATA[SELECT kode, judul, eksemplar, kondisi, rak, tindak_lanjut
+                 FROM v_laporan_kondisi
+                 ORDER BY kode ASC]]>
+    </queryString>
+
+    <field name="kode"           class="java.lang.String"/>
+    <field name="judul"          class="java.lang.String"/>
+    <field name="eksemplar"      class="java.lang.Integer"/>
+    <field name="kondisi"        class="java.lang.String"/>
+    <field name="rak"            class="java.lang.String"/>
+    <field name="tindak_lanjut"  class="java.lang.String"/>
+
+    <!-- ============ VARIABLE: ringkasan (jumlah JUDUL per kondisi) ============ -->
+    <variable name="cntBaik" class="java.lang.Integer" calculation="Sum">
+        <variableExpression><![CDATA["Baik".equals($F{kondisi}) ? 1 : 0]]></variableExpression>
+        <initialValueExpression><![CDATA[0]]></initialValueExpression>
+    </variable>
+    <variable name="cntRingan" class="java.lang.Integer" calculation="Sum">
+        <variableExpression><![CDATA["Rusak ringan".equals($F{kondisi}) ? 1 : 0]]></variableExpression>
+        <initialValueExpression><![CDATA[0]]></initialValueExpression>
+    </variable>
+    <variable name="cntBerat" class="java.lang.Integer" calculation="Sum">
+        <variableExpression><![CDATA["Rusak berat".equals($F{kondisi}) ? 1 : 0]]></variableExpression>
+        <initialValueExpression><![CDATA[0]]></initialValueExpression>
+    </variable>
+    <variable name="cntHilang" class="java.lang.Integer" calculation="Sum">
+        <variableExpression><![CDATA["Hilang".equals($F{kondisi}) ? 1 : 0]]></variableExpression>
+        <initialValueExpression><![CDATA[0]]></initialValueExpression>
+    </variable>
+    <variable name="cntTotal" class="java.lang.Integer" calculation="Count">
+        <variableExpression><![CDATA[$F{kode}]]></variableExpression>
+        <initialValueExpression><![CDATA[0]]></initialValueExpression>
+    </variable>
+    <variable name="sumEks" class="java.lang.Integer" calculation="Sum">
+        <variableExpression><![CDATA[$F{eksemplar}]]></variableExpression>
+        <initialValueExpression><![CDATA[0]]></initialValueExpression>
+    </variable>
+
+    <!-- ===================================================================== -->
+    <!--  TITLE: kop sekolah, judul, kartu ringkasan, info                      -->
+    <!-- ===================================================================== -->
+    <title>
+        <band height="202">
+            <!-- Logo -->
+            <ellipse>
+                <reportElement mode="Opaque" x="0" y="0" width="50" height="50" backcolor="#5C6BC0"/>
+                <graphicElement><pen lineWidth="0.0"/></graphicElement>
+            </ellipse>
+            <staticText>
+                <reportElement x="0" y="0" width="50" height="50" forecolor="#FFFFFF"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle">
+                    <font fontName="SansSerif" size="11" isBold="true"/>
+                </textElement>
+                <text><![CDATA[SMA
+N1]]></text>
+            </staticText>
+
+            <!-- Nama sekolah + alamat -->
+            <textField>
+                <reportElement x="62" y="4" width="473" height="22" forecolor="#1A237E"/>
+                <textElement verticalAlignment="Middle">
+                    <font fontName="SansSerif" size="15" isBold="true"/>
+                </textElement>
+                <textFieldExpression><![CDATA[$P{SEKOLAH}]]></textFieldExpression>
+            </textField>
+            <textField isStretchWithOverflow="true">
+                <reportElement x="62" y="27" width="473" height="24" forecolor="#546E7A"/>
+                <textElement>
+                    <font fontName="SansSerif" size="8"/>
+                </textElement>
+                <textFieldExpression><![CDATA[$P{ALAMAT} + "  ·  Telp. " + $P{TELEPON} + "  ·  " + $P{EMAIL}]]></textFieldExpression>
+            </textField>
+
+            <!-- Garis kop -->
+            <line>
+                <reportElement x="0" y="56" width="535" height="1" forecolor="#5C6BC0"/>
+                <graphicElement><pen lineWidth="2.0" lineColor="#5C6BC0"/></graphicElement>
+            </line>
+
+            <!-- Judul laporan -->
+            <staticText>
+                <reportElement x="0" y="64" width="535" height="20" forecolor="#1A237E"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle">
+                    <font fontName="Serif" size="14" isBold="true"/>
+                </textElement>
+                <text><![CDATA[LAPORAN KONDISI BUKU]]></text>
+            </staticText>
+            <textField>
+                <reportElement x="0" y="85" width="535" height="13" forecolor="#546E7A"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle">
+                    <font fontName="SansSerif" size="9"/>
+                </textElement>
+                <textFieldExpression><![CDATA["Per " + $P{TANGGAL} + "  ·  Tahun Ajaran " + $P{TAHUN_AJARAN}]]></textFieldExpression>
+            </textField>
+
+            <!-- ===== Kartu ringkasan: BAIK ===== -->
+            <rectangle>
+                <reportElement x="0" y="104" width="134" height="50" forecolor="#D5D8E8"/>
+                <graphicElement><pen lineWidth="0.5" lineColor="#D5D8E8"/></graphicElement>
+            </rectangle>
+            <staticText>
+                <reportElement x="0" y="108" width="134" height="11" forecolor="#5C6BC0"/>
+                <textElement textAlignment="Center"><font fontName="SansSerif" size="7"/></textElement>
+                <text><![CDATA[BAIK]]></text>
+            </staticText>
+            <textField evaluationTime="Report">
+                <reportElement x="0" y="119" width="134" height="22" forecolor="#1E7B3A"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="SansSerif" size="20" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$V{cntBaik}]]></textFieldExpression>
+            </textField>
+            <staticText>
+                <reportElement x="0" y="141" width="134" height="10" forecolor="#546E7A"/>
+                <textElement textAlignment="Center"><font fontName="SansSerif" size="7"/></textElement>
+                <text><![CDATA[judul]]></text>
+            </staticText>
+
+            <!-- ===== Kartu ringkasan: RUSAK RINGAN ===== -->
+            <rectangle>
+                <reportElement x="134" y="104" width="134" height="50" forecolor="#D5D8E8"/>
+                <graphicElement><pen lineWidth="0.5" lineColor="#D5D8E8"/></graphicElement>
+            </rectangle>
+            <staticText>
+                <reportElement x="134" y="108" width="134" height="11" forecolor="#5C6BC0"/>
+                <textElement textAlignment="Center"><font fontName="SansSerif" size="7"/></textElement>
+                <text><![CDATA[RUSAK RINGAN]]></text>
+            </staticText>
+            <textField evaluationTime="Report">
+                <reportElement x="134" y="119" width="134" height="22" forecolor="#B45F06"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="SansSerif" size="20" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$V{cntRingan}]]></textFieldExpression>
+            </textField>
+            <staticText>
+                <reportElement x="134" y="141" width="134" height="10" forecolor="#546E7A"/>
+                <textElement textAlignment="Center"><font fontName="SansSerif" size="7"/></textElement>
+                <text><![CDATA[judul]]></text>
+            </staticText>
+
+            <!-- ===== Kartu ringkasan: RUSAK BERAT ===== -->
+            <rectangle>
+                <reportElement x="268" y="104" width="134" height="50" forecolor="#D5D8E8"/>
+                <graphicElement><pen lineWidth="0.5" lineColor="#D5D8E8"/></graphicElement>
+            </rectangle>
+            <staticText>
+                <reportElement x="268" y="108" width="134" height="11" forecolor="#5C6BC0"/>
+                <textElement textAlignment="Center"><font fontName="SansSerif" size="7"/></textElement>
+                <text><![CDATA[RUSAK BERAT]]></text>
+            </staticText>
+            <textField evaluationTime="Report">
+                <reportElement x="268" y="119" width="134" height="22" forecolor="#B3261E"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="SansSerif" size="20" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$V{cntBerat}]]></textFieldExpression>
+            </textField>
+            <staticText>
+                <reportElement x="268" y="141" width="134" height="10" forecolor="#546E7A"/>
+                <textElement textAlignment="Center"><font fontName="SansSerif" size="7"/></textElement>
+                <text><![CDATA[judul]]></text>
+            </staticText>
+
+            <!-- ===== Kartu ringkasan: TOTAL ===== -->
+            <rectangle>
+                <reportElement x="402" y="104" width="133" height="50" forecolor="#D5D8E8"/>
+                <graphicElement><pen lineWidth="0.5" lineColor="#D5D8E8"/></graphicElement>
+            </rectangle>
+            <staticText>
+                <reportElement x="402" y="108" width="133" height="11" forecolor="#5C6BC0"/>
+                <textElement textAlignment="Center"><font fontName="SansSerif" size="7"/></textElement>
+                <text><![CDATA[TOTAL]]></text>
+            </staticText>
+            <textField evaluationTime="Report">
+                <reportElement x="402" y="119" width="133" height="22" forecolor="#3F51B5"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="SansSerif" size="20" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$V{cntTotal}]]></textFieldExpression>
+            </textField>
+            <staticText>
+                <reportElement x="402" y="141" width="133" height="10" forecolor="#546E7A"/>
+                <textElement textAlignment="Center"><font fontName="SansSerif" size="7"/></textElement>
+                <text><![CDATA[judul]]></text>
+            </staticText>
+
+            <!-- ===== Info semester / tahun ajaran / perlu tindakan / tanggal cetak ===== -->
+            <rectangle>
+                <reportElement mode="Opaque" x="0" y="162" width="535" height="34" backcolor="#F3F4FA" forecolor="#F3F4FA"/>
+                <graphicElement><pen lineWidth="0.0"/></graphicElement>
+            </rectangle>
+
+            <staticText>
+                <reportElement x="8" y="165" width="80" height="13" forecolor="#5C6BC0"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8"/></textElement>
+                <text><![CDATA[Semester]]></text>
+            </staticText>
+            <textField>
+                <reportElement x="90" y="165" width="170" height="13"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$P{SEMESTER}]]></textFieldExpression>
+            </textField>
+
+            <staticText>
+                <reportElement x="8" y="180" width="80" height="13" forecolor="#5C6BC0"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8"/></textElement>
+                <text><![CDATA[Perlu tindakan]]></text>
+            </staticText>
+            <textField evaluationTime="Report">
+                <reportElement x="90" y="180" width="170" height="13"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[($V{cntRingan} + $V{cntBerat}) + " judul (rusak ringan/berat)"]]></textFieldExpression>
+            </textField>
+
+            <staticText>
+                <reportElement x="275" y="165" width="80" height="13" forecolor="#5C6BC0"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8"/></textElement>
+                <text><![CDATA[Tahun Ajaran]]></text>
+            </staticText>
+            <textField>
+                <reportElement x="357" y="165" width="170" height="13"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$P{TAHUN_AJARAN}]]></textFieldExpression>
+            </textField>
+
+            <staticText>
+                <reportElement x="275" y="180" width="80" height="13" forecolor="#5C6BC0"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8"/></textElement>
+                <text><![CDATA[Tanggal cetak]]></text>
+            </staticText>
+            <textField>
+                <reportElement x="357" y="180" width="170" height="13"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$P{TANGGAL}]]></textFieldExpression>
+            </textField>
+        </band>
+    </title>
+
+    <!-- ===================================================================== -->
+    <!--  COLUMN HEADER (diulang tiap halaman)                                  -->
+    <!-- ===================================================================== -->
+    <columnHeader>
+        <band height="22">
+            <rectangle>
+                <reportElement mode="Opaque" x="0" y="0" width="535" height="22" backcolor="#5C6BC0" forecolor="#5C6BC0"/>
+                <graphicElement><pen lineWidth="0.0"/></graphicElement>
+            </rectangle>
+            <staticText>
+                <reportElement x="0" y="0" width="55" height="22" forecolor="#FFFFFF"/>
+                <box leftPadding="6"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
+                <text><![CDATA[Kode]]></text>
+            </staticText>
+            <staticText>
+                <reportElement x="55" y="0" width="190" height="22" forecolor="#FFFFFF"/>
+                <box leftPadding="6"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
+                <text><![CDATA[Judul Buku]]></text>
+            </staticText>
+            <staticText>
+                <reportElement x="245" y="0" width="40" height="22" forecolor="#FFFFFF"/>
+                <box leftPadding="6"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
+                <text><![CDATA[Eks.]]></text>
+            </staticText>
+            <staticText>
+                <reportElement x="285" y="0" width="90" height="22" forecolor="#FFFFFF"/>
+                <box leftPadding="6"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
+                <text><![CDATA[Kondisi]]></text>
+            </staticText>
+            <staticText>
+                <reportElement x="375" y="0" width="45" height="22" forecolor="#FFFFFF"/>
+                <box leftPadding="6"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
+                <text><![CDATA[Rak]]></text>
+            </staticText>
+            <staticText>
+                <reportElement x="420" y="0" width="115" height="22" forecolor="#FFFFFF"/>
+                <box leftPadding="6"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
+                <text><![CDATA[Tindak Lanjut]]></text>
+            </staticText>
+        </band>
+    </columnHeader>
+
+    <!-- ===================================================================== -->
+    <!--  DETAIL                                                                -->
+    <!-- ===================================================================== -->
+    <detail>
+        <band height="20">
+            <!-- belang-belang baris genap -->
+            <rectangle>
+                <reportElement mode="Opaque" x="0" y="0" width="535" height="20" backcolor="#F5F6FA" forecolor="#F5F6FA">
+                    <printWhenExpression><![CDATA[$V{REPORT_COUNT}.intValue() % 2 == 0]]></printWhenExpression>
+                </reportElement>
+                <graphicElement><pen lineWidth="0.0"/></graphicElement>
+            </rectangle>
+            <line>
+                <reportElement x="0" y="19" width="535" height="1" forecolor="#ECEEF3"/>
+                <graphicElement><pen lineWidth="0.5" lineColor="#ECEEF3"/></graphicElement>
+            </line>
+
+            <textField isBlankWhenNull="true">
+                <reportElement x="0" y="0" width="55" height="20"/>
+                <box leftPadding="6"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8"/></textElement>
+                <textFieldExpression><![CDATA[$F{kode}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true" isStretchWithOverflow="true">
+                <reportElement x="55" y="0" width="190" height="20"/>
+                <box leftPadding="6"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8"/></textElement>
+                <textFieldExpression><![CDATA[$F{judul}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="245" y="0" width="40" height="20"/>
+                <box leftPadding="6"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8"/></textElement>
+                <textFieldExpression><![CDATA[$F{eksemplar}]]></textFieldExpression>
+            </textField>
+            <!-- badge kondisi -->
+            <textField isBlankWhenNull="true">
+                <reportElement style="Badge" x="289" y="3" width="68" height="14"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle"/>
+                <textFieldExpression><![CDATA[$F{kondisi}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="375" y="0" width="45" height="20"/>
+                <box leftPadding="6"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8"/></textElement>
+                <textFieldExpression><![CDATA[$F{rak}]]></textFieldExpression>
+            </textField>
+            <textField isBlankWhenNull="true">
+                <reportElement x="420" y="0" width="115" height="20"/>
+                <box leftPadding="6"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="8"/></textElement>
+                <textFieldExpression><![CDATA[$F{tindak_lanjut}]]></textFieldExpression>
+            </textField>
+        </band>
+    </detail>
+
+    <!-- ===================================================================== -->
+    <!--  PAGE FOOTER                                                           -->
+    <!-- ===================================================================== -->
+    <pageFooter>
+        <band height="20">
+            <rectangle>
+                <reportElement mode="Opaque" x="0" y="2" width="535" height="18" backcolor="#5C6BC0" forecolor="#5C6BC0"/>
+                <graphicElement><pen lineWidth="0.0"/></graphicElement>
+            </rectangle>
+            <textField>
+                <reportElement x="0" y="2" width="400" height="18" forecolor="#FFFFFF"/>
+                <box leftPadding="8"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="7"/></textElement>
+                <textFieldExpression><![CDATA["Sistem Informasi Perpustakaan  ·  " + $P{SEKOLAH}]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement x="425" y="2" width="85" height="18" forecolor="#FFFFFF"/>
+                <textElement textAlignment="Right" verticalAlignment="Middle"><font fontName="SansSerif" size="7"/></textElement>
+                <textFieldExpression><![CDATA["Halaman " + $V{PAGE_NUMBER} + " dari "]]></textFieldExpression>
+            </textField>
+            <textField evaluationTime="Report">
+                <reportElement x="510" y="2" width="25" height="18" forecolor="#FFFFFF"/>
+                <box leftPadding="2"/>
+                <textElement verticalAlignment="Middle"><font fontName="SansSerif" size="7"/></textElement>
+                <textFieldExpression><![CDATA[$V{PAGE_NUMBER}]]></textFieldExpression>
+            </textField>
+        </band>
+    </pageFooter>
+
+    <!-- ===================================================================== -->
+    <!--  SUMMARY: total + tanda tangan                                         -->
+    <!-- ===================================================================== -->
+    <summary>
+        <band height="130" splitType="Prevent">
+            <rectangle>
+                <reportElement mode="Opaque" x="0" y="0" width="535" height="24" backcolor="#EEF0F8" forecolor="#EEF0F8"/>
+                <graphicElement><pen lineWidth="0.0"/></graphicElement>
+            </rectangle>
+            <line>
+                <reportElement x="0" y="0" width="535" height="1" forecolor="#5C6BC0"/>
+                <graphicElement><pen lineWidth="1.5" lineColor="#5C6BC0"/></graphicElement>
+            </line>
+            <textField>
+                <reportElement x="0" y="1" width="535" height="23" forecolor="#1A237E"/>
+                <box rightPadding="8"/>
+                <textElement textAlignment="Right" verticalAlignment="Middle"><font fontName="SansSerif" size="8" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA["Baik " + $V{cntBaik} + "  ·  Rusak ringan " + $V{cntRingan}
+ + "  ·  Rusak berat " + $V{cntBerat}
+ + ($V{cntHilang} > 0 ? "  ·  Hilang " + $V{cntHilang} : "")
+ + "      Total: " + $V{cntTotal} + " judul  ·  " + $V{sumEks} + " eksemplar"]]></textFieldExpression>
+            </textField>
+
+            <!-- Tanda tangan kiri: Kepala Sekolah -->
+            <staticText>
+                <reportElement x="0" y="36" width="250" height="26" forecolor="#5C6BC0"/>
+                <textElement textAlignment="Center"><font fontName="SansSerif" size="8"/></textElement>
+                <text><![CDATA[Mengetahui,
+Kepala Sekolah]]></text>
+            </staticText>
+            <textField>
+                <reportElement x="0" y="96" width="250" height="14"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="SansSerif" size="9" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$P{KEPALA_NAMA}]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement x="0" y="110" width="250" height="12" forecolor="#5C6BC0"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="SansSerif" size="7"/></textElement>
+                <textFieldExpression><![CDATA["NIP. " + $P{KEPALA_NIP}]]></textFieldExpression>
+            </textField>
+
+            <!-- Tanda tangan kanan: Petugas Perpustakaan -->
+            <staticText>
+                <reportElement x="285" y="49" width="250" height="13" forecolor="#5C6BC0"/>
+                <textElement textAlignment="Center"><font fontName="SansSerif" size="8"/></textElement>
+                <text><![CDATA[Petugas Perpustakaan]]></text>
+            </staticText>
+            <textField>
+                <reportElement x="285" y="96" width="250" height="14"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="SansSerif" size="9" isBold="true"/></textElement>
+                <textFieldExpression><![CDATA[$P{PETUGAS_NAMA}]]></textFieldExpression>
+            </textField>
+            <textField>
+                <reportElement x="285" y="110" width="250" height="12" forecolor="#5C6BC0"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="SansSerif" size="7"/></textElement>
+                <textFieldExpression><![CDATA["NIP. " + $P{PETUGAS_NIP}]]></textFieldExpression>
+            </textField>
+        </band>
+    </summary>
+
+    <noData>
+        <band height="40">
+            <staticText>
+                <reportElement x="0" y="10" width="535" height="20"/>
+                <textElement textAlignment="Center" verticalAlignment="Middle"><font fontName="SansSerif" size="10"/></textElement>
+                <text><![CDATA[Tidak ada data kondisi buku.]]></text>
+            </staticText>
+        </band>
+    </noData>
+</jasperReport>
