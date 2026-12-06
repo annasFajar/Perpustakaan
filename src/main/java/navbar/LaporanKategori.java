@@ -8,14 +8,17 @@ package navbar;
  *
  * @author ACER
  */
-import com.lowagie.text.Document;
-import com.lowagie.text.Element;
-import com.lowagie.text.PageSize;
-import com.lowagie.text.Paragraph;
-import com.lowagie.text.Phrase;
-import com.lowagie.text.pdf.PdfPCell;
-import com.lowagie.text.pdf.PdfPTable;
-import com.lowagie.text.pdf.PdfWriter;
+import java.awt.image.BufferedImage;
+import java.io.FileNotFoundException;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
+import net.sf.jasperreports.engine.JasperCompileManager;
+import net.sf.jasperreports.engine.JasperExportManager;
+import net.sf.jasperreports.engine.JasperFillManager;
+import net.sf.jasperreports.engine.JasperPrint;
+import net.sf.jasperreports.engine.JasperReport;
+import net.sf.jasperreports.view.JasperViewer;
 import java.awt.*;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -52,11 +55,19 @@ public class LaporanKategori extends javax.swing.JPanel {
     private static final String[] HEAD = {"Kategori", "Judul", "Eksemplar", "% dari total"};
 
     private static final Locale ID = new Locale("id", "ID");
+private static final String REPORT_PATH = "/report/laporanKategori.jrxml";
 
+private static final String NAMA_SEKOLAH = "SMA Negeri 1 Contoh";
+private static final String ALAMAT_SEKOLAH = "Jl. Raya Jatiwaringin No.8 Jaticempaka Pondok Gede Bekasi"
+        + "  ·  Telp. (021) 000-0001  ·  perpustakaan@sman1.sch.id";
+private static final String KEPSEK     = "Fadlan Jani, S.T.";
+private static final String NIP_KEPSEK = "196801012005011001";
+private static final String PETUGAS    = "Bahari Nur, S.Pd";
+private static final String NIP_PETUGAS = "198503152010012002";
     private DefaultTableModel model;
     private JTable tblKategori;
     private JLabel lblFooter;
-
+private JasperReport compiledReport;
     public LaporanKategori() {
         initUI();
         loadKategori();
@@ -110,9 +121,12 @@ public class LaporanKategori extends javax.swing.JPanel {
         JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         btns.setOpaque(false);
         btns.add(btnRefresh);
+        JButton btnPreview = smallButton("Pratinjau", GRAY);
+        btnPreview.addActionListener(e -> pratinjau());        // di bawah listener btnRefresh
+btns.add(btnPreview);       
         btns.add(btnPdf);
         btns.add(btnCsv);
-
+        
         JPanel head = new JPanel(new BorderLayout());
         head.setBackground(CARD_HEAD);
         head.setBorder(new CompoundBorder(new MatteBorder(0, 0, 1, 0, BORDER), new EmptyBorder(8, 14, 8, 14)));
@@ -246,7 +260,65 @@ public class LaporanKategori extends javax.swing.JPanel {
             JOptionPane.showMessageDialog(this, "Gagal load laporan kategori: " + e.getMessage());
         }
     }
+public static Image barImage(double persen) {
+    int w = 500, h = 40;
+    BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+    Graphics2D g = img.createGraphics();
+    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+    g.setColor(new Color(0xE3E6F0));
+    g.fillRoundRect(0, 0, w, h, h, h);
+    int isi = (int) Math.round(w * Math.max(0, Math.min(100, persen)) / 100.0);
+    if (isi > 0) {
+        g.setColor(new Color(0x5C6BC0));
+        g.fillRoundRect(0, 0, Math.max(isi, h), h, h, h);
+    }
+    g.dispose();
+    return img;
+}
 
+private JasperReport getReport() throws Exception {
+    if (compiledReport == null) {
+        try (InputStream in = LaporanKategori.class.getResourceAsStream(REPORT_PATH)) {
+            if (in == null) {
+                throw new FileNotFoundException("Template tidak ditemukan di classpath: " + REPORT_PATH);
+            }
+            compiledReport = JasperCompileManager.compileReport(in);
+        }
+    }
+    return compiledReport;
+}
+
+private JasperPrint buatPrint() throws Exception {
+    LocalDate now = LocalDate.now();
+    int y = now.getYear();
+    boolean semester1 = now.getMonthValue() >= 7;
+
+    Map<String, Object> p = new HashMap<>();
+    p.put("P_NAMA_SEKOLAH", NAMA_SEKOLAH);
+    p.put("P_ALAMAT", ALAMAT_SEKOLAH);
+    p.put("P_SEMESTER", semester1 ? "Semester 1" : "Semester 2");
+    p.put("P_PERIODE", semester1 ? "Juli — Desember " + y : "Januari — Juni " + y);
+    p.put("P_TAHUN_AJARAN", semester1 ? y + "/" + (y + 1) : (y - 1) + "/" + y);
+    p.put("P_TANGGAL_CETAK", now.format(DateTimeFormatter.ofPattern("d MMMM yyyy", ID)));
+    p.put("P_KEPSEK", KEPSEK);
+    p.put("P_NIP_KEPSEK", NIP_KEPSEK);
+    p.put("P_PETUGAS", PETUGAS);
+    p.put("P_NIP_PETUGAS", NIP_PETUGAS);
+
+    return JasperFillManager.fillReport(getReport(), p, koneksi.getConnection());
+}
+
+private void pratinjau() {
+    if (model.getRowCount() == 0) {
+        JOptionPane.showMessageDialog(this, "Tidak ada data untuk dicetak.");
+        return;
+    }
+    try {
+        JasperViewer.viewReport(buatPrint(), false);
+    } catch (Exception e) {
+        JOptionPane.showMessageDialog(this, "Gagal membuat pratinjau: " + e.getMessage());
+    }
+}
     // =====================================================================
     //  EXPORT
     // =====================================================================
@@ -301,65 +373,23 @@ public class LaporanKategori extends javax.swing.JPanel {
     }
 
     /** Cetak / PDF memakai iText (com.lowagie). */
-    private void exportPdf() {
-        if (model.getRowCount() == 0) {
-            JOptionPane.showMessageDialog(this, "Tidak ada data untuk dicetak.");
-            return;
-        }
-        File f = pilihFile("laporan_koleksi_per_kategori.pdf", "pdf", "File PDF (*.pdf)");
-        if (f == null) return;
-
-        Document doc = new Document(PageSize.A4.rotate(), 30, 30, 30, 30);
-        try {
-            PdfWriter.getInstance(doc, new FileOutputStream(f));
-            doc.open();
-
-            com.lowagie.text.Font fTitle = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 14, com.lowagie.text.Font.BOLD);
-            com.lowagie.text.Font fSub   = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 9);
-            com.lowagie.text.Font fHead  = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 9, com.lowagie.text.Font.BOLD);
-            com.lowagie.text.Font fCell  = new com.lowagie.text.Font(com.lowagie.text.Font.HELVETICA, 9);
-
-            doc.add(new Paragraph("Laporan Koleksi per Kategori", fTitle));
-            Paragraph sub = new Paragraph("Perpustakaan SMA Negeri 1  |  Dicetak: "
-                    + LocalDate.now().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")), fSub);
-            sub.setSpacingAfter(10);
-            doc.add(sub);
-
-            PdfPTable table = new PdfPTable(HEAD.length);
-            table.setWidthPercentage(100);
-            table.setWidths(new float[]{4f, 1.5f, 1.5f, 1.5f});
-            table.setHeaderRows(1);
-
-            for (String h : HEAD) {
-                PdfPCell c = new PdfPCell(new Phrase(h, fHead));
-                c.setBackgroundColor(TH_BG);
-                c.setPadding(5);
-                table.addCell(c);
-            }
-            for (int r = 0; r < model.getRowCount(); r++) {
-                for (int c = 0; c < HEAD.length; c++) {
-                    Object v = model.getValueAt(r, c);
-                    PdfPCell cell = new PdfPCell(new Phrase(v == null ? "" : v.toString(), fCell));
-                    cell.setPadding(4);
-                    table.addCell(cell);
-                }
-            }
-            doc.add(table);
-
-            Paragraph foot = new Paragraph(lblFooter.getText(), fHead);
-            foot.setAlignment(Element.ALIGN_RIGHT);
-            foot.setSpacingBefore(10);
-            doc.add(foot);
-            doc.close();
-
-            if (Desktop.isDesktopSupported()) {
-                try { Desktop.getDesktop().open(f); } catch (Exception ignored) { }
-            }
-        } catch (Exception e) {
-            if (doc.isOpen()) doc.close();
-            JOptionPane.showMessageDialog(this, "Gagal membuat PDF: " + e.getMessage());
-        }
+   private void exportPdf() {
+    if (model.getRowCount() == 0) {
+        JOptionPane.showMessageDialog(this, "Tidak ada data untuk dicetak.");
+        return;
     }
+    File f = pilihFile("laporan_koleksi_per_kategori.pdf", "pdf", "File PDF (*.pdf)");
+    if (f == null) return;
+
+    try {
+        JasperExportManager.exportReportToPdfFile(buatPrint(), f.getAbsolutePath());
+        if (Desktop.isDesktopSupported()) {
+            try { Desktop.getDesktop().open(f); } catch (Exception ignored) { }
+        }
+    } catch (Exception e) {
+        JOptionPane.showMessageDialog(this, "Gagal membuat PDF: " + e.getMessage());
+    }
+}
     // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
     private void initComponents() {
 
