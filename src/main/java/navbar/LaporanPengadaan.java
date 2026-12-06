@@ -16,7 +16,15 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.text.MessageFormat;
+import java.io.FileNotFoundException;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
+import net.sf.jasperreports.engine.JasperCompileManager;
+import net.sf.jasperreports.engine.JasperFillManager;
+import net.sf.jasperreports.engine.JasperPrint;
+import net.sf.jasperreports.engine.JasperReport;
+import net.sf.jasperreports.view.JasperViewer;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashSet;
@@ -387,24 +395,50 @@ public class LaporanPengadaan extends javax.swing.JPanel {
     }
 
     // ----- Cetak / PDF -----
-    private void cetak() {
-        if (model.getRowCount() == 0) {
-            JOptionPane.showMessageDialog(this, "Tidak ada data pada periode ini");
-            return;
-        }
-        Opt s = (Opt) cmbSemester.getSelectedItem();
-        Opt t = (Opt) cmbTahunAjaran.getSelectedItem();
-        try {
-            MessageFormat header = new MessageFormat(
-                "Laporan Pengadaan Buku - Semester " + s.val + " " + t.val);
-            MessageFormat footer = new MessageFormat(lblFooter.getText().replace("'", "''") + "  |  Halaman {0}");
-            // Di dialog cetak pilih printer "Microsoft Print to PDF" untuk simpan sebagai PDF
-            tblLaporan.print(JTable.PrintMode.FIT_WIDTH, header, footer);
-        } catch (java.awt.print.PrinterException ex) {
-            JOptionPane.showMessageDialog(this, "Gagal cetak: " + ex.getMessage());
+    // ----- Cetak / PDF (JasperReports) -----
+private static JasperReport reportCache;
+
+private static JasperReport loadReport() throws Exception {
+    if (reportCache == null) {
+        try (InputStream in = LaporanPengadaan.class
+                .getResourceAsStream("/report/LaporanPengadaan.jrxml")) {
+            if (in == null) {
+                throw new FileNotFoundException("/report/LaporanPengadaan.jrxml tidak ditemukan di classpath");
+            }
+            reportCache = JasperCompileManager.compileReport(in);
         }
     }
+    return reportCache;
+}
 
+private void cetak() {
+    if (model.getRowCount() == 0) {
+        JOptionPane.showMessageDialog(this, "Tidak ada data pada periode ini");
+        return;
+    }
+    Opt s = (Opt) cmbSemester.getSelectedItem();
+    Opt t = (Opt) cmbTahunAjaran.getSelectedItem();
+    try {
+        Locale id = Locale.forLanguageTag("id-ID");
+        String[] th = t.val.split("/");   // "2026/2027"
+        String periode = "1".equals(s.val)
+                ? "Juli — Desember " + th[0]
+                : "Januari — Juni " + th[1];
+
+        Map<String, Object> p = new HashMap<>();
+        p.put("P_SEMESTER", Integer.valueOf(s.val));
+        p.put("P_TAHUN_AJARAN", t.val);
+        p.put("P_PERIODE", periode);
+        p.put("P_TGL_CETAK", LocalDate.now().format(DateTimeFormatter.ofPattern("d MMMM yyyy", id)));
+        p.put(net.sf.jasperreports.engine.JRParameter.REPORT_LOCALE, id); // Rp 95.000
+
+        JasperPrint jp = JasperFillManager.fillReport(loadReport(), p, koneksi.getConnection());
+        JasperViewer.viewReport(jp, false);   // ada tombol Save (PDF) & Print di viewer
+    } catch (Exception ex) {
+        JOptionPane.showMessageDialog(this, "Gagal cetak: " + ex.getMessage(),
+                "Error", JOptionPane.ERROR_MESSAGE);
+    }
+}
     // ----- Export CSV -----
     private void exportCsv() {
         if (model.getRowCount() == 0) {
